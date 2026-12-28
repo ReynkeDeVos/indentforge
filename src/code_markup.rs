@@ -16,7 +16,13 @@ struct Piece {
 
 /// None if there is no such markup or it cannot be formatted safely.
 pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
-    if place.nesting >= 16 || src.contains(NAME) {
+    // Each level is laid out twice, so the limit also bounds the time.
+    if place.nesting >= 6
+        || src
+            .split(NAME)
+            .skip(1)
+            .any(|s| s.starts_with(|c: char| c.is_ascii_digit()))
+    {
         return None;
     }
     let mut finder = Finder {
@@ -49,14 +55,16 @@ pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
     for (i, piece) in pieces.iter().enumerate() {
         // As wide as the first line of the markup, so that C# lines break in the right place.
         let first = layout(piece, 0, 0).ok()?;
-        let width = first.lines().next()?.chars().count();
+        let width = first.lines().next()?.chars().count() - 2;
         let mut name = format!("{NAME}{i}");
         name.extend(std::iter::repeat_n('_', width.saturating_sub(name.len())));
-        if piece.statement {
-            name.push_str("++;"); // The shortest statement that every C# setting leaves alone.
-        }
         masked.push_str(&src[pos..piece.range.start]);
         masked.push_str(&name);
+        // Formatted code loses the space. Ignored code and other text that stays as it is keeps it.
+        masked.push_str(" ++");
+        if piece.statement {
+            masked.push(';');
+        }
         names.push(name);
         pos = piece.range.end;
     }
@@ -72,7 +80,14 @@ pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
         let blank = out[line..].len() - out[line..].trim_start_matches([' ', '\t']).len();
         let blank = &out[line..line + blank];
         let level = blank.len() / opts.indent.len().max(1);
-        if line > 0 && blank != opts.indent.repeat(level) {
+        let kept = after.strip_prefix(" ++");
+        let after = kept.or_else(|| after.strip_prefix("++"))?;
+        let after = if piece.statement {
+            after.strip_prefix(';')?
+        } else {
+            after
+        };
+        if kept.is_some() || line > 0 && blank != opts.indent.repeat(level) {
             // The code around it kept its own layout, so the markup does too.
             out.push_str(&src[piece.range.clone()]);
         } else {
@@ -103,6 +118,12 @@ impl Finder<'_> {
             .windows(text.len())
             .position(|w| w == text)?;
         Some(pos + found + text.len())
+    }
+
+    /// The start of the line.
+    fn line(&self, pos: usize) -> usize {
+        let found = self.src[..pos].iter().rposition(|&c| c == b'\n');
+        found.map_or(0, |i| i + 1)
     }
 
     fn space(&self, mut pos: usize) -> usize {
@@ -181,6 +202,10 @@ impl Finder<'_> {
             }
             if self.at(pos, "/*") {
                 pos = self.after(pos + 2, "*/")?;
+                continue;
+            }
+            if c == b'#' && self.src[..pos].trim_ascii_end().len() < self.line(pos) {
+                pos = self.after(pos, "\n")?; // `#region Don't`
                 continue;
             }
             if self.at(pos, "@*") {
@@ -273,36 +298,67 @@ impl Finder<'_> {
     }
 
     fn pair(&self, start: usize, open: u8, close: u8) -> Option<usize> {
-        (self.src.get(start) == Some(&open))
-            .then(|| razor::balanced(self.src, start, close))
-            .flatten()
+        if self.src.get(start) != Some(&open) {
+            return None;
+        }
+        let mut depth = 0;
+        let mut pos = start;
+        loop {
+            let c = *self.src.get(pos)?;
+            pos = if c == b'"' || c == b'\'' {
+                self.literal(pos)?
+            } else if self.at(pos, "//") {
+                self.after(pos, "\n")?
+            } else if self.at(pos, "/*") {
+                self.after(pos + 2, "*/")?
+            } else if self.at(pos, "@*") {
+                self.after(pos + 2, "*@")?
+            } else {
+                pos + 1
+            };
+            depth += usize::from(c == open);
+            if c == close {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(pos);
+                }
+            }
+        }
+    }
+
+    fn run(&self, pos: usize, byte: u8) -> usize {
+        self.src[pos..].iter().take_while(|&&c| c == byte).count()
     }
 
     /// The end of a string or character. A lone `'` is an apostrophe in text.
     fn literal(&self, pos: usize) -> Option<usize> {
-        let quote = self.src[pos];
-        if quote == b'\'' {
+        if self.src[pos] == b'\'' {
             let escaped = self.src.get(pos + 1) == Some(&b'\\');
             let from = pos + 2 + usize::from(escaped);
-            let found = self
-                .src
-                .get(from..from + 8)?
-                .iter()
-                .position(|&c| c == quote);
+            let found = self.src.iter().skip(from).take(8).position(|&c| c == b'\'');
             return Some(found.map_or(pos + 1, |n| from + n + 1));
         }
-        let count = self.src[pos..].iter().take_while(|&&c| c == b'"').count();
-        if count >= 3 {
-            return self.after(pos + count, &"\"".repeat(count));
-        }
-        let before = &self.src[..pos];
-        let verbatim = before.ends_with(b"@") || before.ends_with(b"@$");
-        let mut pos = pos + 1;
+        let prefix = self.src[..pos].iter().rev();
+        let prefix = prefix.take_while(|c| b"$@".contains(c));
+        let verbatim = prefix.clone().any(|&c| c == b'@');
+        let holes = prefix.filter(|&&c| c == b'$').count();
+        let quotes = self.run(pos, b'"');
+        let raw = quotes >= 3 && !verbatim;
+        let mut pos = pos + if raw { quotes } else { 1 };
         loop {
-            match *self.src.get(pos)? {
-                b'"' if verbatim && self.src.get(pos + 1) == Some(&b'"') => pos += 2,
+            let c = *self.src.get(pos)?;
+            let count = self.run(pos, c);
+            match c {
+                b'"' if raw && count < quotes => pos += count,
+                b'"' if raw => return Some(pos + count),
+                b'"' if verbatim && count > 1 => pos += 2,
                 b'"' => return Some(pos + 1),
-                b'\\' if !verbatim => pos += 2,
+                b'\\' if !raw && !verbatim => pos += 2,
+                // `$"{{"` is a brace, and `$$"""{"""` too.
+                b'{' if holes > 0 && (raw && count >= holes || !raw && count % 2 == 1) => {
+                    pos = self.pair(pos + count - 1, b'{', b'}')?;
+                }
+                b'{' => pos += count,
                 _ => pos += 1,
             }
         }
@@ -355,7 +411,7 @@ impl Finder<'_> {
         loop {
             let c = *self.src.get(pos)?;
             if self.at(pos, "@(") {
-                pos = razor::balanced(self.src, pos + 1, b')')?;
+                pos = self.pair(pos + 1, b'(', b')')?;
                 continue;
             }
             if quote == Some(c) {

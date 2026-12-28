@@ -795,9 +795,24 @@ impl<'a> Layout<'a> {
         let mut lines = Vec::with_capacity(self.tokens.len() + 1);
         lines.push(0usize);
         widths.push(0);
+        // A break after a block comment stays, so the whole group has to break with it.
+        // It still counts as the space that it was before.
+        let mut commented = vec![false; self.groups.len()];
+        let mut spaces = Vec::with_capacity(self.tokens.len());
+        let mut comment = false;
         for t in &self.tokens {
+            let mut space = t.gap == Gap::Space;
+            if comment
+                && t.gap >= Gap::Line
+                && let Some(id) = t.wrap
+            {
+                commented[id] = true;
+                space = true;
+            }
+            comment = t.text.starts_with("/*");
+            spaces.push(usize::from(space));
             lines.push(lines.last().unwrap() + usize::from(t.gap >= Gap::Line));
-            widths.push(widths.last().unwrap() + width(t.text) + usize::from(t.gap == Gap::Space));
+            widths.push(widths.last().unwrap() + width(t.text) + usize::from(space));
         }
         let mut ends = vec![0usize; self.tokens.len() + 1];
         let mut extra = 0usize;
@@ -821,7 +836,8 @@ impl<'a> Layout<'a> {
                 let broken = |id: usize| self.groups[id].split == Some(true);
                 let condition = self.groups[id].condition;
                 // A condition on several lines never shares its last one with the results.
-                let forced = prefix.is_some_and(broken)
+                let forced = commented[id]
+                    || prefix.is_some_and(broken)
                     || condition.is_some_and(|(start, _)| line_start > start || gap >= Gap::Line);
                 let steps = 1 + usize::from(
                     condition.is_some_and(|(_, operators)| operators.is_some_and(broken)),
@@ -908,7 +924,7 @@ impl<'a> Layout<'a> {
             } else {
                 out.push_str(t.text);
             }
-            column += widths[i + 1] - widths[i] - usize::from(t.gap == Gap::Space);
+            column += widths[i + 1] - widths[i] - spaces[i];
         }
         out
     }
@@ -1398,6 +1414,23 @@ mod tests {
             ),
             "x = o switch\n{\n    { A: > 1, B: true } => 1,\n    { C: 2 } when y => 2,\n    _ => 0\n};"
         );
+    }
+
+    #[test]
+    fn block_comments_before_a_break_are_stable() {
+        for width in 20..90 {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            for code in [
+                "x = first /* note */ || second ? One() : Two();",
+                "x = isOpen ? \"Open\" : first /* note */ ? One() : Two();",
+                "x = new Person /* note */ { Name = first, Age = second };",
+            ] {
+                stable(code, &opts);
+            }
+        }
     }
 
     #[test]

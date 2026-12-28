@@ -568,10 +568,15 @@ impl<'a> Formatter<'a> {
     /// The depth of the last line and the room for an expression there. Text keeps its own
     /// indentation, which says nothing about the depth if it is uneven.
     fn position(&self, before: &str, out: &str, depth: usize) -> Option<(usize, usize)> {
-        let start = if out.contains('\n') { "" } else { before };
-        let out = &format!("{start}{out}");
+        let joined;
+        let out = if out.contains('\n') {
+            out
+        } else {
+            joined = format!("{before}{out}");
+            &joined
+        };
         let (depth, text) = match out.rsplit_once('\n') {
-            None => (depth, out.as_str()),
+            None => (depth, out),
             Some((_, line)) => {
                 let text = line.trim_start();
                 let indent = &line[..line.len() - text.len()];
@@ -674,13 +679,11 @@ impl<'a> Formatter<'a> {
         }
         let formatted =
             if let Some(inner) = expr.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-                {
-                    let conditional = children(n)
-                        .iter()
-                        .any(|c| c.kind() == "conditional_expression");
-                    self.csharp(inner, wrap, conditional)
-                        .map(|s| self.parens(s.trim()))
-                }
+                let conditional = children(n)
+                    .iter()
+                    .any(|c| c.kind() == "conditional_expression");
+                self.csharp(inner, wrap, conditional)
+                    .map(|s| self.parens(s.trim()))
             } else {
                 csharp::expression(expr, self.opts)
             };
@@ -745,7 +748,8 @@ impl<'a> Formatter<'a> {
         };
         // These hold plain text, all other directive attributes hold C#.
         let name = name.trim();
-        let wrap = wrap.map(|(depth, room)| (depth, room.saturating_sub(name.len() + 2)));
+        let used = name.len() + if inner.starts_with('@') { 5 } else { 2 };
+        let wrap = wrap.map(|(depth, room)| (depth, room.saturating_sub(used)));
         let text = name == "@formname" || name.ends_with(":event") || name.ends_with(":format");
         let expr = if text || inner.starts_with('@') {
             n.child(2)
@@ -899,7 +903,7 @@ impl<'a> Formatter<'a> {
             "pre" | "textarea" | "code" | "svg" | "title" => out.push_str(body),
             // Often wraps loose text, where every space counts. On lines of its own it is a block.
             "text"
-                if !(body.trim_start_matches([' ', '\t', '\r']).starts_with('\n')
+                if !(body.trim_start_matches([' ', '\t']).starts_with('\n')
                     && body.trim_end_matches([' ', '\t']).ends_with('\n')) =>
             {
                 out.push_str(body)

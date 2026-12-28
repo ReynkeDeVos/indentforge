@@ -584,6 +584,42 @@ int count=0;
 }
 
 #[test]
+fn markup_that_stays_as_written() {
+    let raw = "@<b>@(1+2)</b>";
+    let code = |line: &str| {
+        format!("@code\n{{\n    {line}\n    RenderFragment F => @<i>@(1+2)</i>;\n}}\n")
+    };
+    for line in [
+        // Strings, also inside the holes of other strings.
+        r#"string S() => $"a {(ok ? "@<b>@(1+2)</b>" : "}")}";"#,
+        r#"string S() => $@"a ""{(ok ? "@<b>@(1+2)</b>" : "}")}";"#,
+        r#"string S() => $$"""{"a": {{(ok ? "@<b>@(1+2)</b>" : "}")}}}""";"#,
+        r#"string S() => @"""a"" @<b>@(1+2)</b>";"#,
+        // Ignored code.
+        "// indentforge-ignore\n    RenderFragment R =>  @<b>@(1+2)</b>;",
+    ] {
+        let out = stable("Kept.razor", &code(line));
+        assert!(out.contains(line), "{out}");
+        assert!(
+            out.contains("RenderFragment F => @<i>@(1 + 2)</i>;"),
+            "{out}"
+        );
+    }
+    for text in [
+        format!("@preservewhitespace true\n<p>@F(x=>{raw})</p>\n"),
+        format!("@* indentforge-ignore *@\n<p>@F(x=>{raw})</p>\n"),
+        format!("<script>\n    var a = @F(x=>{raw});\n</script>\n"),
+        format!("<pre>@F(x=>{raw})</pre>\n"),
+    ] {
+        assert_eq!(stable("Kept.razor", &text), text);
+    }
+    // The apostrophe does not start a character here, nor does the file end too soon after one.
+    let region = code("#region Don't").replace("}\n", "#endregion\nchar c='a';}");
+    let out = stable("Region.razor", &region);
+    assert!(out.contains("=> @<i>@(1 + 2)</i>;"), "{out}");
+}
+
+#[test]
 fn long_razor_expressions_wrap() {
     assert_eq!(
         stable(
