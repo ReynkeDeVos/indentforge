@@ -45,6 +45,22 @@ struct Piece {
 
 /// The formatted lines at this depth, or None if the code has to stay as it is.
 pub fn block(src: &str, language: Language, opts: &Options, depth: usize) -> Option<String> {
+    let mut code = format_block(src, language, opts, depth)?;
+    if !src.contains('@') {
+        return Some(code);
+    }
+    // The original text can break a line where its name did not.
+    for _ in 0..3 {
+        let next = format_block(&code, language, opts, depth)?;
+        if next == code {
+            return Some(code);
+        }
+        code = next;
+    }
+    None
+}
+
+fn format_block(src: &str, language: Language, opts: &Options, depth: usize) -> Option<String> {
     if src.trim().is_empty() || taken(src) {
         return None;
     }
@@ -116,6 +132,13 @@ pub fn attribute(value: &str, language: Language, opts: &Options) -> Option<Vec<
         }
         parts.push(part.to_owned());
     }
+    // Without a semicolon, only the line break separates a statement from Razor.
+    if language == Language::Js
+        && !pieces.is_empty()
+        && parts.iter().rev().skip(1).any(|part| !part.ends_with(';'))
+    {
+        return None;
+    }
     // The last semicolon is optional.
     if !value.trim_end().ends_with(';')
         && let Some(last) = parts.last_mut()
@@ -165,8 +188,14 @@ fn mask(src: &str, language: Language, quote: char) -> Option<(String, Vec<Piece
     let mut pos = 0;
     while let Some(at) = src[pos..].find('@').map(|n| pos + n) {
         let code = &src[pos..at];
-        let quotes = code.matches('"').count() - code.matches("\\\"").count();
-        in_string ^= quotes % 2 == 1;
+        let mut chars = code.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => drop(chars.next()),
+                '"' => in_string = !in_string,
+                _ => {}
+            }
+        }
         out.push_str(code);
         if css && bytes.get(at + 1) == Some(&b'@') {
             // Razor escapes at-rules such as `@@media`.
@@ -396,9 +425,11 @@ impl Scan {
     fn before(&self, src: &str, mut at: usize) -> Option<usize> {
         loop {
             at = src[..at].trim_end().len();
-            match self.comments.binary_search_by_key(&at, |span| span.end) {
-                Ok(i) => at = self.comments[i].start,
-                Err(_) => return Some(at - src[..at].chars().next_back()?.len_utf8()),
+            // A `//` comment can end with spaces.
+            let next = self.comments.partition_point(|span| span.end < at);
+            match self.comments.get(next) {
+                Some(span) if span.start < at => at = span.start,
+                _ => return Some(at - src[..at].chars().next_back()?.len_utf8()),
             }
         }
     }
@@ -479,6 +510,14 @@ fn restore(before: &str, after: &str, pieces: &[Piece], language: Language) -> O
                     let joins = |src: &str, at: usize| {
                         src[at..].starts_with(|c: char| c.is_alphanumeric() || "_.([?!".contains(c))
                     };
+                    // As a statement of its own, Razor does not continue on the next line.
+                    let rest = a.after(before, old.end).filter(|&at| {
+                        before[old.end..at].contains('\n')
+                            && before[at..].starts_with(['(', '[', '`', '/'])
+                    });
+                    if language == Language::Js && rest.is_some() {
+                        return None;
+                    }
                     if joins(after, new.end) && !joins(before, old.end) {
                         return None;
                     }
@@ -497,8 +536,7 @@ fn restore(before: &str, after: &str, pieces: &[Piece], language: Language) -> O
             };
             // Razor can print anything, also the end of the code before it or the start of the
             // code after it. So a new semicolon or comma next to it goes away again.
-            let old_before = a.before(before, old.start);
-            let previous = char_at(before, old_before);
+            let previous = char_at(before, a.before(before, old.start));
             let at = b.before(after, new.start);
             if char_at(after, at) != previous {
                 let at = at.filter(|&at| after[at..].starts_with([';', ',']))?;
@@ -514,15 +552,8 @@ fn restore(before: &str, after: &str, pieces: &[Piece], language: Language) -> O
                 if char_at(after, b.after(after, at + 1)) != next {
                     return None;
                 }
-                // Here it can only be a value, as in `a = @b` or `{ a: @b }`.
-                let value = piece.kind == Kind::Value
-                    && if after[at..].starts_with(',') {
-                        previous == Some(':')
-                    } else {
-                        css || previous.is_some_and(|c| "=+-*/%&|<>?!~^".contains(c))
-                            || old_before.is_some_and(|i| before[..=i].ends_with("return"))
-                    };
-                if !value {
+                // In CSS, a value can only end with its declaration.
+                if !(css && piece.kind == Kind::Value && after[at..].starts_with(';')) {
                     added.push(at);
                 }
             }

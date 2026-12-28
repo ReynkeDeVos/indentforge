@@ -146,14 +146,14 @@ In `.razor` and `.cshtml` files, Indentforge formats these like standalone files
 - `<style>`
 - `style="..."` attributes, and events such as `onclick="..."`. Only their whitespace changes. A long `style` gets one declaration per line.
 
-Razor inside them stays exactly as written: `@Model.Id`, `@(...)`, `@if` blocks, `@* *@` comments and escapes such as `@@media`. Strings that contain Razor keep their quotes. Razor can print anything, so Indentforge adds no semicolon or comma next to it unless it is clearly a value, as in `const id = @Model.Id;`.
+Razor inside them stays exactly as written: `@Model.Id`, `@(...)`, `@if` blocks, `@* *@` comments and escapes such as `@@media`. Strings that contain Razor keep their quotes. Razor can print anything, so Indentforge never adds a semicolon or comma next to it in JavaScript.
 
 These stay as they are:
 
 - Code with syntax errors, and code where Razor stands for something that no name could, such as half a statement
 - The contents of `@if`, `@foreach` and `@{ }` blocks inside a script or style
 - Scripts of other types, such as templates or TypeScript, and scripts with both `src` and a body
-- `style` and event attributes with a `&` directly before a letter, as in `&quot;`, or with comments, template literals or C# over several lines
+- `style` and event attributes with a `&` directly before a letter, a digit or `#`, as in `&quot;`, or with comments, template literals or C# over several lines
 - Everything inside `<svg>`
 
 ## Presets and sorting

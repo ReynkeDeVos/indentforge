@@ -647,7 +647,7 @@ a{color:@Color;width:@(W)px;height:@(H)%}
         id: @Model.Id,
         name: '@Model.Name',
         items: @Html.Raw(Json.Serialize(Model.Items)),
-        n: @(x?1:2),
+        n: @(x?1:2)
     };
     @if(Model.IsOpen){
         <text>open(1);</text>
@@ -713,6 +713,12 @@ fn nothing_is_added_next_to_inline_razor() {
         "const x = {\n    a: 1\n    @if (b) {\n        <text>, b: 2</text>\n    }\n};",
         "const x = {\n    a: \"a long name that keeps this object literal on several lines of the script\",\n    @Rest\n};",
         "if (ok)\n    @Action\nelse\n    other();",
+        "café\n@Rest",
+        "load() // note \n@Rest",
+        "i++\n@Rest",
+        "const x = @Rest\nconst y = @(a)\n    + 1;",
+        "const re = /abc/\n@Rest",
+        "function f() {\n    return\n    @Rest\n}",
         // Several lines of Razor keep their place.
         "load(\"@Url.Action(\n    \"Index\",\n    \"Home\"\n)\");",
         "const s = \"@Name \\\n  end\";",
@@ -734,6 +740,13 @@ fn nothing_is_added_next_to_inline_razor() {
     let json =
         "<script type=\"application/json\">\n    { \"id\": @(\n        Id\n    ) }\n</script>\n";
     stable("Json.cshtml", json);
+    let path =
+        r#"<script type="application/json">{"path":"C:\\","name":"@Name","id":@Id}</script>"#;
+    let out = stable("Path.cshtml", path);
+    assert!(
+        out.contains(r#"{ "path": "C:\\", "name": "@Name", "id": @Id }"#),
+        "{out}"
+    );
 }
 
 fn same_text(a: &str, b: &str) -> bool {
@@ -753,6 +766,10 @@ fn inline_code_that_stays_as_written() {
         "<p onclick=\"go(@(a // b\n+ c))\">a</p>",
         "<p onclick=\"go(`a;\n  b`)\">a</p>",
         "<p once=\"a-b\">a</p>",
+        "<p onclick=\"go( 1 )\n@Rest\">a</p>",
+        "<p onclick=\"@Setup\ngo( 1 )\">a</p>",
+        "<script>\n@Setup\n/a/g.test( s );\n</script>",
+        "<script>\n@Setup\n`a`;\n</script>",
         "<script type=\"text/x-template\"><b>{{ a }}</b></script>",
         "<script lang=\"ts\" type=\"text/typescript\">let a:number=1</script>",
         "<script type=\"@Type\">let a=1</script>",
