@@ -221,7 +221,7 @@ fn rewrite_from(
     used: usize,
 ) -> Result<String, String> {
     let run = |limit| rewrite_within(limit, src, opts, depth, prefix, suffix, inline, used);
-    match run(512) {
+    match run(256) {
         // Each operator in a long chain adds a level. Such files are rare, so only they pay for a
         // stack that is large enough.
         Err(e) if e == TOO_DEEP => std::thread::scope(|scope| {
