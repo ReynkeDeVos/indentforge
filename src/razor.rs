@@ -680,7 +680,7 @@ impl<'a> Formatter<'a> {
                 {
                     let sep = if head.trim() == "@" {
                         String::new()
-                    } else if self.opts.brace_new_line {
+                    } else if self.opts.brace_new_line.types {
                         self.line(depth)
                     } else {
                         " ".into()
@@ -730,7 +730,7 @@ impl<'a> Formatter<'a> {
     }
 
     fn parens(&self, inner: &str) -> String {
-        let space = if self.opts.space_in_parens && !inner.is_empty() {
+        let space = if self.opts.space_in_expressions && !inner.is_empty() {
             " "
         } else {
             ""
@@ -755,7 +755,15 @@ impl<'a> Formatter<'a> {
                 self.csharp(inner, wrap, conditional)
                     .map(|s| self.parens(s.trim()))
             } else {
-                csharp::expression(expr, self.opts)
+                // A space would end the expression.
+                let opts = Options {
+                    space_before_call: false,
+                    space_before_brackets: false,
+                    space_before_dot: false,
+                    space_after_dot: false,
+                    ..self.opts.clone()
+                };
+                csharp::expression(expr, &opts)
             };
         match formatted {
             Ok(expr) => format!("{before}@{expr}"),
@@ -1120,7 +1128,13 @@ impl<'a> Formatter<'a> {
         let mut out = self.header(&self.src[n.start_byte()..nodes[open].start_byte()], depth);
         let members = matches!(out.as_str(), "@code" | "@functions");
         if out != "@" {
-            if self.opts.brace_new_line || out.contains("//") {
+            let braces = &self.opts.brace_new_line;
+            let own_line = if members {
+                braces.types
+            } else {
+                braces.control_blocks
+            };
+            if own_line || out.contains("//") {
                 out.push_str(&self.line(depth));
             } else {
                 out.push(' ');
@@ -1295,7 +1309,7 @@ mod tests {
             "@{\n  var x = 2;\n}\n@foreach (var i in items) {\n  <li>@i</li>\n}",
             Options {
                 indent: "  ".into(),
-                brace_new_line: false,
+                brace_new_line: crate::Braces::all(false),
                 ..Default::default()
             },
         );
@@ -1334,7 +1348,7 @@ mod tests {
             "@if(x>0){}else if(x<0){<p>@(x+2)</p>}else{<b>0</b>}",
             "@if(x>0) {\n} else if(x<0) {\n    <p>@(x+2)</p>\n} else {\n    <b>0</b>\n}",
             Options {
-                brace_new_line: false,
+                brace_new_line: crate::Braces::all(false),
                 newline_before_else: false,
                 space_around_binary: false,
                 space_after_keywords: false,
@@ -1345,7 +1359,7 @@ mod tests {
             "@if(x){<p>yes</p>} // note\nelse{<p>no</p>}",
             "@if (x) {\n    <p>yes</p>\n} // note\nelse {\n    <p>no</p>\n}",
             Options {
-                brace_new_line: false,
+                brace_new_line: crate::Braces::all(false),
                 newline_before_else: false,
                 ..Default::default()
             },
@@ -1391,7 +1405,7 @@ mod tests {
             "@{ if(x){<p>x</p>}else // note\n{<p>y</p>} }",
             "@{\n    if (x) {\n        <p>x</p>\n    }\n    else\n    // note\n    {\n        <p>y</p>\n    }\n}",
             Options {
-                brace_new_line: false,
+                brace_new_line: crate::Braces::all(false),
                 ..Default::default()
             },
         );

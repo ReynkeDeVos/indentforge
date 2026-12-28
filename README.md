@@ -84,7 +84,7 @@ Indentforge prints the result without writing a file.
 
 | Formatter | .cs | .razor | .cshtml | XML / .csproj | Wrap C# | Wrap C# in Razor | Indent Razor HTML | Wrap attributes by width | Razor expressions | Inline JS / CSS | Web files¹ | JSON | YAML | EditorConfig | Opinionated | VS Code | CLI |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Indentforge** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ | ✅ | ✅ | ✅ |
+| **Indentforge** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅² | ✅ | ✅ | ✅ |
 | [Roslyn + Razor tooling](https://github.com/dotnet/razor) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ? | ✅ | ? | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ◐ |
 | [dotnet format](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-format) | ✅ | ❌ | ❌ | ❌ | ❌ | — | — | — | — | — | ❌ | ❌ | ❌ | ✅ | ❌ | — | ✅ |
 | [CSharpier](https://csharpier.com/docs/Configuration) | ✅ | ❌ | ❌ | ✅ | ✅ | — | — | — | — | — | ❌ | ❌ | ❌ | ◐ | ✅ | ✅ | ✅ |
@@ -103,6 +103,8 @@ Indentforge prints the result without writing a file.
 | [Rapikan](https://marketplace.visualstudio.com/items?itemName=Rapikan.rapikan) | ◐ | ❌ | ❌ | ? | ◐ | — | — | — | — | — | ◐ | ◐ | ◐ | ? | ◐ | ✅ | ? |
 
 ¹ Standalone HTML, CSS, JS and TS. The markup columns refer to Razor files only. Wrapping means inserting line breaks to fit a width. BlazorLore uses attribute counts. RazorFmt can wrap tags and formats single-line `@(...)` expressions. Pairing it with CSharpier keeps CSharpier in separate files. The [razor2 plugin](https://github.com/rmacfie/prettier-plugin-razor2#c-formatting) calls it inside Razor blocks.
+
+² Every .NET spacing, brace and indentation option, except those that [conflict with wrapping by width](REFERENCE.md#editorconfig). Indentforge does not sort `using` lines.
 
 Based on the linked documentation in December 2026. Rows that name multiple tools need those tools together. [Microsoft’s Razor tooling](https://github.com/dotnet/razor) supplies Razor support in the editor. [`dotnet format`](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-format) covers the C# side in CI. Roslyn LSP and Conform can still provide code intelligence and format-on-save respectively.
 

@@ -8,6 +8,69 @@ thread_local! {
     static JSON_MEMORY: json::FormatMemory = json::FormatMemory::new();
 }
 
+const NAMED: &str = "cAlC(";
+
+/// The CSS printer drops parentheses in `calc()` that the order of operations does not need.
+/// `calc(1px - (var(--x)))` does need them if `--x` is `1px + 2px`. With a name they stay.
+fn name_parens(src: &str) -> Option<String> {
+    if src.contains(NAMED) {
+        return None;
+    }
+    let mut out = src.to_owned();
+    // Of each open parenthesis: where it is, whether it is inside math, whether it has no name.
+    let mut open: Vec<(usize, bool, bool)> = vec![];
+    let mut named = vec![];
+    let mut i = 0;
+    while i < src.len() {
+        match src.as_bytes()[i] {
+            b'/' if src[i..].starts_with("/*") => i += src[i + 2..].find("*/")? + 3,
+            b'/' if src[i..].starts_with("//") && !src[..i].ends_with(':') => {
+                i += src[i..].find('\n').unwrap_or(0);
+            }
+            b'\\' => i += 1,
+            quote @ (b'"' | b'\'') => {
+                let mut bytes = src.bytes().enumerate().skip(i + 1);
+                while let Some((n, b)) = bytes.next() {
+                    if b == b'\\' {
+                        bytes.next();
+                    } else if b == quote || b == b'\n' {
+                        i = n;
+                        break;
+                    }
+                }
+            }
+            b'(' => {
+                let before = &src[..i];
+                let name = before
+                    .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '}'))
+                    .map_or(before, |n| &before[n + 1..]);
+                let math = open.last().is_some_and(|&(_, math, _)| math);
+                let bare = name.is_empty() || name == "-";
+                let calc = ["calc", "min", "max", "clamp"]
+                    .iter()
+                    .any(|f| name.eq_ignore_ascii_case(f));
+                open.push((i, calc || bare && math, bare && math));
+            }
+            b')' => {
+                if let Some((start, _, true)) = open.pop()
+                    && ["var(", "env(", "attr(", "#{"]
+                        .iter()
+                        .any(|s| src[start..i].contains(s))
+                {
+                    named.push(start);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    named.sort_unstable();
+    for &at in named.iter().rev() {
+        out.replace_range(at..=at, NAMED);
+    }
+    (!named.is_empty()).then_some(out)
+}
+
 pub fn document(src: &str, opts: &Options, ext: &str) -> Result<String, String> {
     print(src, opts, ext, false)
 }
@@ -28,8 +91,10 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
             cfg.layout.indent_width = size;
             cfg.layout.use_tabs = tabs;
             cfg.layout.print_width = opts.width;
-            if attribute {
+            if attribute || opts.single_quotes {
                 cfg.language.quotes = malva::config::Quotes::PreferSingle;
+            }
+            if attribute {
                 cfg.language.hex_case = malva::config::HexCase::Ignore;
             }
             let syntax = if ext == "css" {
@@ -37,7 +102,18 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
             } else {
                 malva::Syntax::Scss
             };
-            let print = |s: &str| malva::format_text(s, syntax, &cfg).map_err(|e| e.to_string());
+            let print = |s: &str| {
+                let out = malva::format_text(s, syntax, &cfg).map_err(|e| e.to_string())?;
+                let parens = |s: &str| s.matches('(').count();
+                if parens(&out) < parens(s)
+                    && let Some(named) = name_parens(s)
+                {
+                    let out =
+                        malva::format_text(&named, syntax, &cfg).map_err(|e| e.to_string())?;
+                    return Ok(out.replace(NAMED, "("));
+                }
+                Ok(out)
+            };
             // Razor escapes CSS at-rules. Old IE media queries use an escaped zero.
             match print(src) {
                 Err(e)
@@ -126,7 +202,7 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
                 .indent_width(size as u8)
                 .semicolons(Semicolons::Always)
                 .use_braces(UseBraces::Maintain)
-                .quote_style(if attribute {
+                .quote_style(if attribute || opts.single_quotes {
                     QuoteStyle::PreferSingle
                 } else {
                     QuoteStyle::PreferDouble

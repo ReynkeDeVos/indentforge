@@ -1,4 +1,4 @@
-use crate::{Language, Options};
+use crate::{Braces, LabelIndent, Language, Options};
 use anyhow::{Result, anyhow, bail};
 use ec4rs::{ConfigFile, Properties, PropertiesSource, Section};
 use std::{
@@ -25,7 +25,11 @@ impl Settings {
     ) -> Result<Self> {
         let mut props = configs.properties(&crate::absolute(path)?)?;
         props.use_fallbacks();
-        for (_, value) in props.iter_mut() {
+        for (key, value) in props.iter_mut() {
+            let clean = clean(key, value.into_str());
+            if clean.len() < value.into_str().len() {
+                *value = clean.to_owned().into();
+            }
             if value.into_str().bytes().any(|b| b.is_ascii_uppercase()) {
                 *value = value.to_lowercase();
             }
@@ -66,18 +70,27 @@ impl Settings {
         if !(10..=1_000_000).contains(&width) {
             bail!("width must be between 10 and 1000000")
         }
+        let parens = |kind| {
+            let mut kinds = get("csharp_space_between_parentheses")
+                .unwrap_or("")
+                .split(',');
+            kinds.any(|k| k.trim() == kind || k.trim() == "all")
+        };
         let options = Options {
             width,
             indent: if tabs { "\t".into() } else { " ".repeat(size) },
             tab_width: size,
-            brace_new_line: get("csharp_new_line_before_open_brace") != Some("none"),
+            brace_new_line: braces(get("csharp_new_line_before_open_brace")),
             space_after_comma: flag("csharp_space_after_comma", true),
             space_after_keywords: flag(
                 "csharp_space_after_keywords_in_control_flow_statements",
                 true,
             ),
             space_around_binary: get("csharp_space_around_binary_operators") != Some("none"),
-            space_in_parens: get("csharp_space_between_parentheses") == Some("all"),
+            space_in_expressions: parens("expressions"),
+            space_in_control_flow: parens("control_flow_statements"),
+            space_in_casts: parens("type_casts"),
+            space_in_other_parens: parens("all"),
             newline_before_else: flag("csharp_new_line_before_else", true),
             newline_before_catch: flag("csharp_new_line_before_catch", true),
             newline_before_finally: flag("csharp_new_line_before_finally", true),
@@ -100,6 +113,36 @@ impl Settings {
                 false,
             ),
             space_inside_brackets: flag("csharp_space_between_square_brackets", false),
+            space_in_empty_call: flag(
+                "csharp_space_between_method_call_empty_parameter_list_parentheses",
+                false,
+            ),
+            space_in_empty_declaration: flag(
+                "csharp_space_between_method_declaration_empty_parameter_list_parentheses",
+                false,
+            ),
+            space_before_brackets: flag("csharp_space_before_open_square_brackets", false),
+            space_in_empty_brackets: flag("csharp_space_between_empty_square_brackets", false),
+            space_before_dot: flag("csharp_space_before_dot", false),
+            space_after_dot: flag("csharp_space_after_dot", false),
+            space_before_base_colon: flag("csharp_space_before_colon_in_inheritance_clause", true),
+            space_after_base_colon: flag("csharp_space_after_colon_in_inheritance_clause", true),
+            space_before_for_semicolon: flag(
+                "csharp_space_before_semicolon_in_for_statement",
+                false,
+            ),
+            space_after_for_semicolon: flag("csharp_space_after_semicolon_in_for_statement", true),
+            indent_switch_labels: flag("csharp_indent_switch_labels", true),
+            indent_case_contents: flag("csharp_indent_case_contents", true),
+            indent_case_block: flag("csharp_indent_case_contents_when_block", true),
+            label_indent: match get("csharp_indent_labels") {
+                Some("flush_left") => LabelIndent::FlushLeft,
+                Some("no_change") => LabelIndent::Same,
+                _ => LabelIndent::OneLess,
+            },
+            operator_at_line_end: get("dotnet_style_operator_placement_when_wrapping")
+                == Some("end_of_line"),
+            single_quotes: get("quote_type") == Some("single"),
             wrap_attributes: flag("indentforge_wrap_attributes", true),
             sort_named_imports_exports: flag("indentforge_sort_named_imports_exports", false),
         };
@@ -122,6 +165,61 @@ impl Settings {
             final_newline: flag("insert_final_newline", true),
         })
     }
+}
+
+/// Drops a comment and the severity of the older `value:severity` form, as .NET does.
+fn clean<'a>(key: &str, value: &'a str) -> &'a str {
+    let comment = value
+        .match_indices(['#', ';'])
+        .find(|&(i, _)| value[..i].ends_with([' ', '\t']));
+    let value = comment.map_or(value, |(i, _)| value[..i].trim_end());
+    match value.rsplit_once(':') {
+        Some((setting, severity))
+            if (key.starts_with("csharp_") || key.starts_with("dotnet_"))
+                && [
+                    "none",
+                    "silent",
+                    "refactoring",
+                    "suggestion",
+                    "warning",
+                    "error",
+                ]
+                .iter()
+                .any(|s| severity.trim().eq_ignore_ascii_case(s)) =>
+        {
+            setting.trim_end()
+        }
+        _ => value,
+    }
+}
+
+/// `all`, `none` or a list. As in .NET, local functions follow `methods`, indexers and events
+/// follow `properties`, and their own names have no effect.
+fn braces(value: Option<&str>) -> Braces {
+    let mut braces = Braces::all(false);
+    let mut known = false;
+    for kind in value.unwrap_or("all").split(',') {
+        let on = match kind.trim() {
+            "none" | "local_functions" | "indexers" | "events" => {
+                known = true;
+                continue;
+            }
+            "all" => return Braces::all(true),
+            "types" => &mut braces.types,
+            "methods" => &mut braces.methods,
+            "properties" => &mut braces.properties,
+            "accessors" => &mut braces.accessors,
+            "control_blocks" => &mut braces.control_blocks,
+            "anonymous_methods" => &mut braces.anonymous_methods,
+            "lambdas" => &mut braces.lambdas,
+            "anonymous_types" => &mut braces.anonymous_types,
+            "object_collection_array_initializers" => &mut braces.initializers,
+            _ => continue,
+        };
+        *on = true;
+        known = true;
+    }
+    if known { braces } else { Braces::all(true) }
 }
 
 struct Parsed {
