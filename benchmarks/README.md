@@ -27,21 +27,21 @@ We also expanded the 16 template inputs before and after formatting using `dotne
 
 ## How long does a fresh CLI call take?
 
-The timings below are from **0.1.4**, except for the cache test, which uses **0.2.0**. We reran the compatibility tests above for 0.1.5.
+The timings below are from **0.2.0**. The compatibility tests above are from 0.1.5. [Timings of 0.1.4](https://github.com/ReynkeDeVos/razorforge/blob/v0.1.5/benchmarks/README.md#how-long-does-a-fresh-cli-call-take) were taken on another day, so do not read the difference as a change in speed.
 
-![Median and range of CLI timings on MudBlazor](../docs/benchmarks.png)
+![Median CLI timings on MudBlazor](../docs/benchmarks.png)
 
 ### C# project test
 
-All tools received copies of the same 682 C# sources from `src/MudBlazor` with no repository configuration. We used a minimal .NET 10 project and solution, with restore outside the timed interval. Each command ran once to warm up, then five times with inputs reset each time. The order alternated within two groups, first Microsoft project mode, JetBrains and CSharpier, then RazorForge and Microsoft folder mode. Timings include process startup, project loading and file writes. Machine load varied, so the ranges matter.
+All tools received copies of the same 682 C# sources from `src/MudBlazor` with no repository configuration. We used a minimal .NET 10 project and solution, with restore outside the timed interval. Each command ran once to warm up, then five times with inputs reset each time. The order alternated between RazorForge, CSharpier and both Microsoft modes. JetBrains ran on its own afterwards. Timings include process startup, project loading and file writes. Machine load varied, so the ranges matter.
 
 | Command | Median | Range | Files changed |
 | --- | ---: | ---: | ---: |
-| RazorForge 0.1.4 | 305 ms | 281–323 ms | 446 |
-| CSharpier 1.4.3 | 3,465 ms | 2,766–7,177 ms | 545 |
-| dotnet format whitespace · folder | 4,260 ms | 3,404–6,483 ms | 0 |
-| dotnet format whitespace · project | 4,770 ms | 4,314–8,010 ms | 0 |
-| JetBrains ReSharper CleanupCode 2026.3.2 | 80,647 ms | 53,190–108,097 ms | 682 |
+| RazorForge 0.2.0 | 311 ms | 295–393 ms | 446 |
+| CSharpier 1.4.3 | 2,935 ms | 2,856–3,647 ms | 545 |
+| dotnet format whitespace · folder | 4,203 ms | 4,024–4,600 ms | 0 |
+| dotnet format whitespace · project | 5,618 ms | 4,864–6,183 ms | 0 |
+| JetBrains ReSharper CleanupCode 2026.3.2 | 52,551 ms | 50,968–56,476 ms | 682 |
 
 [Project samples](project.json) · [Commands and checks](time_project.py)
 
@@ -49,7 +49,7 @@ Roslyn’s whitespace rules left the original sources unchanged. The diagnostic 
 
 ### How much does a cache help?
 
-This test uses **RazorForge 0.2.0** and the same 682 C# sources. Each tool got its own project, which it formatted until another pass changed nothing. We then timed `format` on those unchanged files, so these numbers do not compare with the table above, where files had to be rewritten. One warm-up, five runs, alternating order, on a desktop that was not idle. RazorForge, CSharpier and Microsoft ran as one group, ReSharper as another.
+This test uses the same 682 C# sources. Each tool got its own project, which it formatted until another pass changed nothing. We then timed `format` on those unchanged files, so these numbers do not compare with the table above, where files had to be rewritten. One warm-up, five runs, alternating order, on a desktop that was not idle. RazorForge, CSharpier and Microsoft ran as one group, ReSharper as another.
 
 | Command | Without cache | Range | With its own cache | Range |
 | --- | ---: | ---: | ---: | ---: |
@@ -74,9 +74,9 @@ Of 168 Razor components, RazorForge accepted all and RazorFmt rejected 9. We tim
 
 | Input | RazorForge | Other CLI |
 | --- | ---: | ---: |
-| 159 Razor files, write to disk | 70.383 ms | RazorFmt 1427.497 ms |
-| MudAlert.razor, 790 bytes | 3.434 ms | RazorFmt 620.433 ms |
-| MudAlert.razor.cs, 8,321 bytes | 5.579 ms | CSharpier 354.147 ms |
+| 159 Razor files, write to disk | 64.326 ms | RazorFmt 1411.542 ms |
+| MudAlert.razor, 790 bytes | 3.113 ms | RazorFmt 493.304 ms |
+| MudAlert.razor.cs, 8,321 bytes | 5.052 ms | CSharpier 310.841 ms |
 
 [Samples and exclusions](times.json) · [Timing script](time_cli.py)
 
@@ -96,9 +96,11 @@ for repo in MudBlazor OrchardCore aspnetcore; do
   wc -l "$repo.drift"
 done
 dotnet run --project "$RF/benchmarks/validate" -c Release -- MudBlazor OrchardCore aspnetcore
-python3 "$RF/benchmarks/time_project.py" MudBlazor dotnet jetbrains csharpier > project-tools.json
-python3 "$RF/benchmarks/time_project.py" MudBlazor razorforge dotnet-folder > project-other.json
+python3 "$RF/benchmarks/time_project.py" MudBlazor razorforge csharpier dotnet dotnet-folder > project-fast.json
+python3 "$RF/benchmarks/time_project.py" MudBlazor jetbrains > project-jetbrains.json
 python3 "$RF/benchmarks/time_cli.py" MudBlazor > times.json
 python3 "$RF/benchmarks/time_cache.py" MudBlazor razorforge csharpier dotnet dotnet-folder > cache-fast.json
 python3 "$RF/benchmarks/time_cache.py" MudBlazor jetbrains > cache-jetbrains.json
 ```
+
+Merge the project and cache files into `project.json` and `cache.json`, then run `python3 benchmarks/chart.py` to redraw the chart.

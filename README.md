@@ -283,9 +283,9 @@ No config file is required. To start from a [preset](REFERENCE.md#presets-and-so
 
 ## How fast is it?
 
-[![MudBlazor median C# CLI times for 682 files. RazorForge 305 ms, CSharpier 3.46 s, dotnet format 4.77 s in project mode and ReSharper CleanupCode 80.65 s.](docs/benchmarks.png)](benchmarks/README.md)
+[![Bar chart of median formatting times on MudBlazor. 682 C# files: RazorForge 0.31 s, CSharpier 2.9 s, dotnet format 4.2 s, ReSharper CleanupCode 53 s. Again with nothing changed and caches on: RazorForge 0.01 s, CSharpier 0.26 s, dotnet format 4.6 s without a cache, ReSharper 42 s. 159 Razor files: RazorForge 0.06 s, RazorFmt 1.4 s.](docs/benchmarks.png)](benchmarks/README.md)
 
-These timings use RazorForge 0.1.4 and fresh processes on the same sources. Roslyn found no whitespace changes. ReSharper loaded a solution. These numbers include startup and say little about an already running Rider session.
+These timings use fresh processes on the same sources. In the first group, CSharpier ran without its cache and dotnet format found no whitespace to change. ReSharper loaded a solution. These numbers include startup and say little about an already running Rider session.
 
 **Repeat runs with a cache** · CSharpier and ReSharper have caches too, so each tool gets to use its own. Here each tool runs its format command again on 682 files it has already formatted, and nothing has changed since.
 
