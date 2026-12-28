@@ -1,0 +1,208 @@
+# Switch a project to RazorForge
+
+This guide is for teams that already have code, open branches and a pipeline. It needs version 0.3.0 or later.
+
+1. [Try it](#1-try-it)
+2. [Pin one version](#2-pin-one-version)
+3. [Turn off rules that disagree](#3-turn-off-rules-that-disagree)
+4. [Reformat everything once](#4-reformat-everything-once)
+5. [Bring open branches along](#5-bring-open-branches-along)
+6. [Check pull requests](#6-check-pull-requests)
+7. [Format before each commit](#7-format-before-each-commit)
+8. [Set up the editors](#8-set-up-the-editors)
+
+At the end there are [answers for a security review](#for-a-security-review).
+
+## 1. Try it
+
+This only shows what would change. It writes nothing.
+
+```sh
+dnx RazorForge diff .
+```
+
+`dnx` comes with the .NET 10 SDK. [Other ways to install](../README.md#cli-and-ci) work without .NET.
+
+If some files should stay as they are, such as snapshots or generated clients, list them in [`.razorforgeignore`](../REFERENCE.md#ignoring-files).
+
+## 2. Pin one version
+
+Formatters only help if everybody gets the same result. A tool manifest in the repository takes care of that.
+
+```sh
+dotnet new tool-manifest
+dotnet tool install RazorForge
+git add -A && git commit -m "Add RazorForge"
+```
+
+From now on, `dotnet tool restore` installs this exact version on every machine. Patch updates never change the layout, and [minor updates tell you what changed](../REFERENCE.md#versions-and-layout-changes).
+
+## 3. Turn off rules that disagree
+
+A linter that checks whitespace will argue with any formatter that wraps lines. Let RazorForge own the layout and keep your linter for everything else. Add this to `.editorconfig`.
+
+```ini
+[*.cs]
+# Whitespace, checked by dotnet format and the compiler
+dotnet_diagnostic.IDE0055.severity = none
+
+# StyleCop rules about line breaks and spaces
+dotnet_diagnostic.SA1009.severity = none
+dotnet_diagnostic.SA1111.severity = none
+dotnet_diagnostic.SA1118.severity = none
+dotnet_diagnostic.SA1127.severity = none
+dotnet_diagnostic.SA1128.severity = none
+dotnet_diagnostic.SA1413.severity = none
+```
+
+We formatted 880 files from Orchard Core and compared the StyleCop warnings before and after. These six rules are the ones with clearly more warnings. RazorForge fixes most violations of SA1000, SA1110, SA1116, SA1117, SA1502, SA1505, SA1507, SA1508, SA1509, SA1517 and SA1518 by itself.
+
+Remove `dotnet format whitespace` from scripts and pipelines. `dotnet format style` and `dotnet format analyzers` still work. Run RazorForge after them.
+
+## 4. Reformat everything once
+
+Put the new layout into a commit of its own, with no other changes in it.
+
+```sh
+dotnet razorforge format .
+git commit -am "Format the code with RazorForge"
+```
+
+`git blame` would now show this commit on most lines. Tell Git to look past it.
+
+```sh
+git rev-parse HEAD > .git-blame-ignore-revs
+git add .git-blame-ignore-revs && git commit -m "Hide the reformatting in git blame"
+```
+
+GitHub and GitLab read that file by themselves. On your own machine, turn it on once per clone.
+
+```sh
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
+**Merge this pull request without squashing or rebasing.** Both create a new commit, and the file would point at one that no longer exists. If you have to squash, write the new commit's hash into the file afterwards.
+
+## 5. Bring open branches along
+
+Merging the reformatting into an older branch would give conflicts almost everywhere. These steps avoid that. `FORMAT` is the hash from `.git-blame-ignore-revs` on the main branch.
+
+```sh
+git fetch
+FORMAT=$(git show origin/main:.git-blame-ignore-revs | head -n 1)
+
+git merge $FORMAT~1                  # everything before the reformatting
+dotnet tool restore
+dotnet razorforge format .           # the same change on your branch
+git commit -am "Format the code with RazorForge"
+git merge -s ours $FORMAT            # skip it, your branch already has it
+git merge origin/main                # everything after it
+```
+
+Only the first and the last merge can have conflicts, and only where two people really changed the same code.
+
+## 6. Check pull requests
+
+`razorforge check` exits with 0 if everything is formatted, 1 if files need formatting and 2 on errors. With `--output-format` it also marks the files in the pull request. It needs no build. MudBlazor, with about 3,600 files, takes around one second on a developer machine.
+
+### GitHub Actions
+
+```yaml
+name: Format
+on: pull_request
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet tool restore
+      - run: dotnet razorforge check . --output-format github
+```
+
+### Azure Pipelines
+
+```yaml
+trigger: none
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - task: UseDotNet@2
+    inputs:
+      version: 10.0.x
+  - script: dotnet tool restore
+    displayName: Install RazorForge
+  - script: dotnet razorforge check . --output-format azure
+    displayName: Check formatting
+```
+
+For repositories in Azure Repos, add the pipeline as a [build validation](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies#build-validation) policy on the main branch.
+
+### GitLab
+
+```yaml
+format:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - dotnet tool restore
+    - dotnet razorforge check . --output-format gitlab > format.json
+  artifacts:
+    when: always
+    reports:
+      codequality: format.json
+```
+
+GitLab lists the files in the merge request as a [Code Quality](https://docs.gitlab.com/ci/testing/code_quality/) report.
+
+### Any other system
+
+Use the exit code. The default output is one path per line.
+
+## 7. Format before each commit
+
+This is optional. [Husky.Net](https://alirezanet.github.io/Husky.Net/) formats the staged files when somebody commits.
+
+```sh
+dotnet tool install Husky
+dotnet husky install
+dotnet husky add pre-commit -c "dotnet husky run --group pre-commit"
+```
+
+Replace `.husky/task-runner.json` with this.
+
+```json
+{
+  "tasks": [
+    {
+      "name": "RazorForge",
+      "group": "pre-commit",
+      "command": "dotnet",
+      "args": ["razorforge", "format", "${staged}"],
+      "include": ["**/*.cs", "**/*.razor", "**/*.cshtml", "**/*.csproj"]
+    }
+  ]
+}
+```
+
+Everybody else runs `dotnet tool restore` and `dotnet husky install` once.
+
+## 8. Set up the editors
+
+The extensions for [Visual Studio, Rider, VS Code, Neovim and others](../README.md#set-up-your-editor) contain the formatter and read the same `.editorconfig`. Use the same version as in the tool manifest.
+
+## For a security review
+
+- **License:** [MIT](../LICENSE). Each package contains the licenses of the libraries inside it.
+- **What it does on a machine, and how to report a problem:** [SECURITY.md](../SECURITY.md). In short, no network access, no telemetry and no build.
+- **Component list:** each release has an SBOM in CycloneDX format, `razorforge.cdx.json`.
+- **Origin:** GitHub builds every file in public and signs a record of it. Check a download with the [GitHub CLI](https://cli.github.com/).
+
+  ```sh
+  gh attestation verify razorforge-0.3.0-windows-x64.zip --repo ReynkeDeVos/razorforge
+  ```
+
+- **Without internet access:** copy the `RazorForge` packages from NuGet to your own feed. You need the package named `RazorForge` and the one for each platform, such as `RazorForge.win-x64`.
