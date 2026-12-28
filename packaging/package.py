@@ -7,6 +7,7 @@ licenses of its dependencies and DIR/razorforge.cdx.json the list of components.
 publish is written to DIR/release.
 """
 
+import gzip
 import hashlib
 import io
 import os
@@ -54,7 +55,12 @@ def write_zip(path, files):
 
 
 def write_tar(path, files):
-    with tarfile.open(path, "w:gz", compresslevel=9) as archive:
+    # tarfile's own "w:gz" would write the current time into the file.
+    with (
+        open(path, "wb") as file,
+        gzip.GzipFile("", "wb", 9, file, TIME) as compressed,
+        tarfile.open(fileobj=compressed, mode="w") as archive,
+    ):
         for name, data, mode in files:
             info = tarfile.TarInfo(name)
             info.size, info.mode, info.mtime = len(data), mode, TIME

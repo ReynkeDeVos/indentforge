@@ -13,6 +13,12 @@ download() {
   printf '      url "%s"\n      sha256 "%s"' "$url/$file" "$sum"
 }
 
+# Assigned here because a failure inside the text below would go unnoticed.
+macos_arm64=$(download macos-arm64)
+macos_x64=$(download macos-x64)
+linux_arm64=$(download linux-arm64)
+linux_x64=$(download linux-x64)
+
 cat > Formula/razorforge.rb <<RUBY
 class Razorforge < Formula
   desc "Opinionated formatter for C#, Razor, MSBuild and web files"
@@ -22,19 +28,19 @@ class Razorforge < Formula
 
   on_macos do
     on_arm do
-$(download macos-arm64)
+$macos_arm64
     end
     on_intel do
-$(download macos-x64)
+$macos_x64
     end
   end
 
   on_linux do
     on_arm do
-$(download linux-arm64)
+$linux_arm64
     end
     on_intel do
-$(download linux-x64)
+$linux_x64
     end
   end
 

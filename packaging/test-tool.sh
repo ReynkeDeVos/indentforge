@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install the .NET tool from a directory of packages and check exit codes, stdin and pinning.
+# Usage: test-tool.sh PACKAGES [SDK]. Installs the .NET tool from a directory of packages with the
+# newest installed SDK of that .NET version, and checks exit codes, stdin and pinning.
 set -eu
 packages=$1
 if command -v cygpath >/dev/null; then packages=$(cygpath -w "$packages"); fi
@@ -8,6 +9,10 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 export NUGET_PACKAGES="$work/cache" DOTNET_CLI_HOME="$work/home" DOTNET_NOLOGO=1
 if command -v cygpath >/dev/null; then NUGET_PACKAGES=$(cygpath -w "$work/cache"); fi
+if [ -n "${2:-}" ]; then
+  echo "{\"sdk\": {\"version\": \"$2\", \"rollForward\": \"latestFeature\"}}" > global.json
+fi
+dotnet --version
 cat > nuget.config <<XML
 <configuration>
   <packageSources>

@@ -1,7 +1,8 @@
 name: Release
 
 # Builds everything a release needs. A tag like v0.3.0 also creates a draft release, which stays
-# private until somebody publishes it by hand.
+# private until somebody publishes it by hand. Only the record of how the files were built, with
+# their names and checksums, is public right away.
 on:
   push:
     tags: ["v*"]
@@ -98,53 +99,64 @@ jobs:
           if-no-files-found: error
 
   # Runs once an Artifact Signing account exists. SIGNING_ACCOUNT, SIGNING_PROFILE and
-  # SIGNING_ENDPOINT are repository variables, the AZURE_ values are secrets.
+  # SIGNING_ENDPOINT are repository variables, the AZURE_ values are secrets. If any variable is
+  # set, a release needs valid signatures.
   sign:
-    if: github.ref_type == 'tag' && vars.SIGNING_ACCOUNT != ''
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      (vars.SIGNING_ACCOUNT != '' || vars.SIGNING_PROFILE != '' || vars.SIGNING_ENDPOINT != '')
     needs: build
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
-      contents: read
       id-token: write
-    strategy:
-      matrix:
-        platform: [windows-x64, windows-arm64]
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: bin-${{ matrix.platform }}
-          path: dist
-      - uses: azure/login@v3
+          pattern: bin-windows-*
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - uses: azure/artifact-signing-action@v2
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
         with:
           endpoint: ${{ vars.SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\dist
+          files-folder: ${{ github.workspace }}
           files-folder-filter: exe
           files-folder-recurse: true
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - name: Check the signature
+      - name: Check the signatures
         shell: pwsh
         run: |
-          $signature = Get-AuthenticodeSignature (Get-ChildItem dist -Recurse -Filter *.exe).FullName
-          if ($signature.Status -ne 'Valid') { throw "Signature is $($signature.Status)" }
+          $files = @(Get-ChildItem -Recurse -Filter razorforge.exe)
+          if ($files.Count -ne 2) { throw "Found $($files.Count) files" }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            if ($signature.Status -ne 'Valid') { throw "$file is $($signature.Status)" }
+            # The certificate lasts three days. The time stamp keeps the signature valid after that.
+            if (-not $signature.TimeStamperCertificate) { throw "$file has no time stamp" }
+          }
       - uses: actions/upload-artifact@v7
         with:
-          name: bin-${{ matrix.platform }}
-          path: dist
+          name: bin-windows-x64
+          path: bin-windows-x64
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-windows-arm64
+          path: bin-windows-arm64
           overwrite: true
           if-no-files-found: error
 
   package:
     needs: [build, licenses, sign]
+    # Without a condition, GitHub skips this and all later jobs whenever signing is skipped.
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -152,6 +164,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          pattern: "{bin-*,licenses}"
           path: dist
           merge-multiple: true
       - run: python3 packaging/package.py dist
@@ -159,11 +172,12 @@ jobs:
         with:
           name: release
           path: dist/release
+          overwrite: true
           if-no-files-found: error
 
   install:
     needs: package
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -177,13 +191,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
       - name: Install the .NET tool from the built packages and use it
-        run: packaging/test-tool.sh "$PWD/release"
+        run: |
+          packaging/test-tool.sh "$PWD/release" 10.0.100
+          packaging/test-tool.sh "$PWD/release" 11.0.100
       - name: Install with the shell script and use it
         if: runner.os != 'Windows'
         run: |
@@ -195,7 +213,9 @@ jobs:
           grep razorforge "$HOME/.config/nvim/plugin/razorforge.lua"
 
   publish:
-    if: ${{ !failure() && !cancelled() && github.ref_type == 'tag' }}
+    if: >-
+      ${{ !cancelled() && needs.package.result == 'success' && needs.install.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag' }}
     needs: [package, install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -205,12 +225,17 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
       - name: Compare the tag with Cargo.toml
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+        run: grep -Fqx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "RazorForge ${GITHUB_REF_NAME#v}" --generate-notes release/*
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Record how these files were built
         uses: actions/attest@v4
         with:
@@ -220,6 +245,3 @@ jobs:
         with:
           subject-checksums: release/SHA256SUMS
           sbom-path: release/razorforge.cdx.json
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "RazorForge ${GITHUB_REF_NAME#v}" --generate-notes release/*
-        env:
-          GH_TOKEN: ${{ github.token }}
