@@ -16,15 +16,21 @@ pub fn block(src: &str, opts: &Options, depth: usize, members: bool) -> Result<S
     rewrite(src, opts, depth, prefix, suffix, false)
 }
 
+const EXPRESSION: (&str, &str) = ("class Razor { object Value => (\n", "\n); }");
+
+/// On one line.
 pub fn expression(src: &str, opts: &Options) -> Result<String, String> {
-    rewrite(
-        src,
-        opts,
-        0,
-        "class Razor { object Value => (\n",
-        "\n); }",
-        true,
-    )
+    rewrite(src, opts, 0, EXPRESSION.0, EXPRESSION.1, true)
+}
+
+/// Broken into lines where it is too wide. `used` is the space on the first line that other text needs.
+pub fn wrapped_expression(
+    src: &str,
+    opts: &Options,
+    depth: usize,
+    used: usize,
+) -> Result<String, String> {
+    rewrite_from(src, opts, depth, EXPRESSION.0, EXPRESSION.1, false, used)
 }
 
 // Work around grammar ambiguities only in the parser's copy. Keep byte offsets
@@ -202,7 +208,19 @@ fn rewrite(
     suffix: &str,
     inline: bool,
 ) -> Result<String, String> {
-    let run = |limit| rewrite_within(limit, src, opts, depth, prefix, suffix, inline);
+    rewrite_from(src, opts, depth, prefix, suffix, inline, 0)
+}
+
+fn rewrite_from(
+    src: &str,
+    opts: &Options,
+    depth: usize,
+    prefix: &str,
+    suffix: &str,
+    inline: bool,
+    used: usize,
+) -> Result<String, String> {
+    let run = |limit| rewrite_within(limit, src, opts, depth, prefix, suffix, inline, used);
     match run(512) {
         // Each operator in a long chain adds a level. Such files are rare, so only they pay for a
         // stack that is large enough.
@@ -218,6 +236,7 @@ fn rewrite(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn rewrite_within(
     limit: usize,
     src: &str,
@@ -226,6 +245,7 @@ fn rewrite_within(
     prefix: &str,
     suffix: &str,
     inline: bool,
+    used: usize,
 ) -> Result<String, String> {
     let mut parser = Parser::new();
     parser
@@ -246,7 +266,7 @@ fn rewrite_within(
         limit,
     };
     layout.collect(tree.root_node(), "", "", depth, 0, None)?;
-    let output = layout.render(inline);
+    let output = layout.render(inline, used);
     if output != src.trim_end_matches('\n') {
         let formatted = if prefix.is_empty() {
             Cow::Borrowed(output.as_str())
@@ -375,6 +395,8 @@ struct Group {
     call: Option<usize>,
     /// The brace after a single lambda argument, which needs no line break if it fits.
     hug: Option<usize>,
+    /// First token and group of the condition in `a ? b : c`.
+    condition: Option<(usize, Option<usize>)>,
 }
 
 fn chain(k: &str) -> bool {
@@ -559,6 +581,7 @@ impl<'a> Layout<'a> {
             ) && k.ends_with("_statement")
                 && !(previous == "else" && k == "if_statement");
             let index = self.tokens.len();
+            let next = self.groups.len();
             let context = if expanded && matches!(k, "{" | "}") {
                 "expanded"
             } else if k == "(" && kind == "parameter_list" && parent == "lambda_expression" {
@@ -592,6 +615,20 @@ impl<'a> Layout<'a> {
                     level + 1,
                     if share { group } else { None },
                 )?;
+            }
+            if kind == "conditional_expression"
+                && let Some(id) = group
+            {
+                let nested = (self.groups.len() > next).then_some(next);
+                if self.groups[id].condition.is_none() {
+                    let operators = nested.filter(|_| k == "binary_expression");
+                    self.groups[id].condition = Some((start, operators));
+                } else if k == kind
+                    && let Some(nested) = nested
+                {
+                    // Every step of `a ? b : c ? d : e` breaks if the first one does.
+                    self.groups[nested].prefix = group;
+                }
             }
             if self.tokens.len() == index {
                 continue;
@@ -744,7 +781,7 @@ impl<'a> Layout<'a> {
         Ok(())
     }
 
-    fn render(&mut self, inline: bool) -> String {
+    fn render(&mut self, inline: bool, used: usize) -> String {
         let mut out = String::with_capacity(self.src.len());
         let opts = self.opts;
         let width = |s: &str| {
@@ -765,6 +802,7 @@ impl<'a> Layout<'a> {
         let mut ends = vec![0usize; self.tokens.len() + 1];
         let mut extra = 0usize;
         let mut column = 0usize;
+        let mut line_start = 0usize;
         for (i, t) in self.tokens.iter().enumerate() {
             extra -= ends[i];
             let mut gap = t.gap;
@@ -780,8 +818,21 @@ impl<'a> Layout<'a> {
             }
             if !inline && let Some(id) = t.wrap {
                 let prefix = self.groups[id].prefix;
-                let forced = prefix.is_some_and(|id| self.groups[id].split == Some(true));
+                let broken = |id: usize| self.groups[id].split == Some(true);
+                let condition = self.groups[id].condition;
+                // A condition on several lines never shares its last one with the results.
+                let forced = prefix.is_some_and(broken)
+                    || condition.is_some_and(|(start, _)| line_start > start || gap >= Gap::Line);
+                let steps = 1 + usize::from(
+                    condition.is_some_and(|(_, operators)| operators.is_some_and(broken)),
+                );
                 let g = &mut self.groups[id];
+                // `column` is still the end of the previous line if this brace starts a new one.
+                let column = if gap >= Gap::Line && g.brace == Some(i) {
+                    (t.depth + extra) * indent_width
+                } else {
+                    column
+                };
                 let split = g.split.get_or_insert_with(|| {
                     if g.end <= i {
                         return false;
@@ -794,6 +845,8 @@ impl<'a> Layout<'a> {
                             return false;
                         }
                     }
+                    // The line break before a brace says nothing about its contents.
+                    let inside = i + usize::from(g.brace == Some(i));
                     let mut end = g.end + usize::from(g.list);
                     if g.dots == 1
                         && let Some(call) = g.call
@@ -811,10 +864,10 @@ impl<'a> Layout<'a> {
                     }
                     if forced
                         || column + (widths[end] - widths[i]) > opts.width
-                        || g.list && lines[i] != lines[end]
+                        || g.list && lines[inside] != lines[end]
                     {
-                        ends[g.end] += 1;
-                        extra += 1;
+                        ends[g.end] += steps;
+                        extra += steps;
                         true
                     } else {
                         false
@@ -836,7 +889,8 @@ impl<'a> Layout<'a> {
                 for _ in 0..depth {
                     out.push_str(&opts.indent)
                 }
-                column = depth * indent_width;
+                column = depth * indent_width + if i == 0 { used } else { 0 };
+                line_start = i;
             } else if gap == Gap::Space {
                 out.push(' ');
                 column += 1
@@ -1296,6 +1350,53 @@ mod tests {
         assert!(
             stable("services.Configure(parameterNamesX23=>{F();});", &o)
                 .starts_with("services.Configure(\n")
+        );
+    }
+
+    #[test]
+    fn conditional_expressions() {
+        for (input, expected) in [
+            // Fits: stays on one line, also in a chain.
+            ("x = a ? b : c ? d : e;", "x = a ? b : c ? d : e;"),
+            (
+                "x = isEnabled ? CreateFirst() : CreateSecond();",
+                "x = isEnabled\n    ? CreateFirst()\n    : CreateSecond();",
+            ),
+            // Every step breaks together.
+            (
+                "x = isLoading ? \"Loading\" : hasError ? \"Error\" : \"Idle\";",
+                "x = isLoading\n    ? \"Loading\"\n    : hasError\n        ? \"Error\"\n        : \"Idle\";",
+            ),
+            (
+                "x = isEnabled ? isNew ? first : second : theOtherThing;",
+                "x = isEnabled\n    ? isNew\n        ? first\n        : second\n    : theOtherThing;",
+            ),
+            // A long condition does not share its last line with the results.
+            (
+                "x = firstCondition || secondCondition || third ? a : b;",
+                "x = firstCondition\n    || secondCondition\n    || third\n        ? a\n        : b;",
+            ),
+            ("x = a // why\n? b : c;", "x = a // why\n    ? b\n    : c;"),
+        ] {
+            let opts = Options {
+                width: 40,
+                ..Options::default()
+            };
+            assert_eq!(stable(input, &opts), expected);
+        }
+    }
+
+    #[test]
+    fn patterns_in_switch_arms_stay_on_one_line() {
+        assert_eq!(
+            stable(
+                "x = o switch { { A: > 1, B: true } => 1, { C: 2 } when y => 2, _ => 0 };",
+                &Options {
+                    width: 30,
+                    ..Options::default()
+                }
+            ),
+            "x = o switch\n{\n    { A: > 1, B: true } => 1,\n    { C: 2 } when y => 2,\n    _ => 0\n};"
         );
     }
 

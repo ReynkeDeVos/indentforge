@@ -1,3 +1,4 @@
+mod code_markup;
 mod config;
 mod csharp;
 mod inline_ignore;

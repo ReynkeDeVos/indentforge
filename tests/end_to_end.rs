@@ -517,7 +517,11 @@ fn mixed_razor_keeps_literals_and_formats_recoverable_regions() {
         "Card.razor",
         &format!("@using Foo;\n<div><p>Text</p></div>\n{fragment}"),
     );
-    assert!(out.contains(fragment) && out.contains("\n    <p>Text</p>"));
+    let formatted = "@code\n{\n    RenderFragment Body => @<div>It's @Name</div>;\n}";
+    assert!(
+        out.contains(formatted) && out.contains("\n    <p>Text</p>"),
+        "{out}"
+    );
     for input in [
         "@using Foo;\n<div></p>",
         "@{ <span> }\n</span>",
@@ -528,6 +532,93 @@ fn mixed_razor_keeps_literals_and_formats_recoverable_regions() {
             "{input}"
         );
     }
+}
+
+#[test]
+fn markup_inside_csharp() {
+    // As a value, with attributes that wrap.
+    assert_eq!(
+        stable(
+            "Rows.razor",
+            r#"@code{
+RenderFragment<Item> Row=item=>@<Row Class="a-rather-long-class-name" OnClick="@(()=>Select(item))" Selected="@(item==current)"><b>@item.Name</b></Row>;
+int count=0;
+}"#
+        ),
+        r#"@code
+{
+    RenderFragment<Item> Row = item => @<Row
+        Class="a-rather-long-class-name"
+        OnClick="@(() => Select(item))"
+        Selected="@(item == current)">
+        <b>@item.Name</b>
+    </Row>;
+    int count = 0;
+}
+"#
+    );
+    // As statements of a method.
+    assert_eq!(
+        stable(
+            "Render.razor",
+            "@code{\nvoid Render(RenderTreeBuilder __builder){var x=1;\n<p>@(x+1)</p>\n@if(x>1){<b>a</b>}else{<i>b</i>}\n}\n}"
+        ),
+        "@code\n{\n    void Render(RenderTreeBuilder __builder)\n    {\n        var x = 1;\n        <p>@(x + 1)</p>\n        @if (x > 1)\n        {\n            <b>a</b>\n        }\n        else\n        {\n            <i>b</i>\n        }\n    }\n}\n"
+    );
+    // Strings and comments that only look like markup stay as they are.
+    let out = stable(
+        "Text.razor",
+        "@code{\nstring s=\"x => @<b>no</b>\"; // @<i>no</i>\nRenderFragment F=>@<p>@(1+2)</p>;\n}",
+    );
+    assert!(
+        out.contains("string s = \"x => @<b>no</b>\"; // @<i>no</i>\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("RenderFragment F => @<p>@(1 + 2)</p>;"),
+        "{out}"
+    );
+    // A name used for the placeholders falls back to keeping the block.
+    let block = "@code{ int __t0=1; RenderFragment F=>@<p>x</p>; }";
+    assert!(stable("Name.razor", block).contains("@<p>x</p>"));
+}
+
+#[test]
+fn long_razor_expressions_wrap() {
+    assert_eq!(
+        stable(
+            "Grid.razor",
+            r#"<Grid Items="@(items.Where(x=>x.IsOpen&&x.Total>minimum).OrderByDescending(x=>x.Total).Select(x=>x.Customer.Name))" />
+<div><p>
+Status: @(Model.Value.IsEnabled ? Localize(Labels.EnabledStateOfThisItem) : Localize(Labels.DisabledStateOfThisItem))
+</p></div>
+<button @onclick="()=>SaveEverythingAsync(firstArgument,secondArgument,thirdArgument,fourthArgument,fifthArgument)">x</button>"#
+        ),
+        r#"<Grid
+    Items="@(items
+        .Where(x => x.IsOpen && x.Total > minimum)
+        .OrderByDescending(x => x.Total)
+        .Select(x => x.Customer.Name))" />
+<div>
+    <p>
+Status: @(Model.Value.IsEnabled
+    ? Localize(Labels.EnabledStateOfThisItem)
+    : Localize(Labels.DisabledStateOfThisItem))
+</p>
+</div>
+<button
+    @onclick="() => SaveEverythingAsync(
+        firstArgument,
+        secondArgument,
+        thirdArgument,
+        fourthArgument,
+        fifthArgument
+    )">x</button>
+"#
+    );
+    // Text before a short expression counts, but does not shatter it.
+    let line = "<p>A sentence that takes up most of the available width of this one line, then @(isEnabled ? \"on\" : \"off\")</p>\n";
+    assert_eq!(stable("Text.razor", line), line);
 }
 
 #[test]
