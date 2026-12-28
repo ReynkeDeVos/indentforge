@@ -527,20 +527,7 @@ impl<'a> Layout<'a> {
         {
             group = Some(self.groups.len());
             self.groups.push(Group {
-                // The parentheses already indent `(a && b)`. Razor expressions have none here.
-                aligned: kind == "binary_expression"
-                    && !self.tokens.is_empty()
-                    && matches!(
-                        parent,
-                        "parenthesized_expression"
-                            | "if_statement"
-                            | "while_statement"
-                            | "do_statement"
-                            | "switch_statement"
-                            | "lock_statement"
-                            | "using_statement"
-                            | "catch_filter_clause"
-                    ),
+                aligned: kind == "binary_expression" && self.aligned(n),
                 ..Group::default()
             });
         }
@@ -799,6 +786,24 @@ impl<'a> Layout<'a> {
             self.groups[id].end = self.tokens.len();
         }
         Ok(())
+    }
+
+    /// Parentheses already indent `(a && b)`. Those of a Razor expression are outside the range.
+    fn aligned(&self, n: Node) -> bool {
+        n.parent().is_some_and(|parent| {
+            parent.start_byte() >= self.range.start
+                && matches!(
+                    parent.kind(),
+                    "parenthesized_expression"
+                        | "if_statement"
+                        | "while_statement"
+                        | "do_statement"
+                        | "switch_statement"
+                        | "lock_statement"
+                        | "using_statement"
+                        | "catch_filter_clause"
+                )
+        })
     }
 
     fn render(&mut self, inline: bool, used: usize) -> String {

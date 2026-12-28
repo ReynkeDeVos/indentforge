@@ -656,6 +656,9 @@ Status: @(Model.Value.IsEnabled
     // Text before a short expression counts, but does not shatter it.
     let line = "<p>A sentence that takes up most of the available width of this one line, then @(isEnabled ? \"on\" : \"off\")</p>\n";
     assert_eq!(stable("Text.razor", line), line);
+    // The operators are indented, also after a comment. The parentheses stay on the line.
+    let long = "<p>@(/* note */ firstRatherLongCondition\n    && secondRatherLongCondition\n    && thirdRatherLongCondition\n    && last)</p>\n";
+    assert_eq!(stable("Comment.razor", long), long);
 }
 
 #[test]
