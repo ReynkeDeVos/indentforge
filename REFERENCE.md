@@ -196,6 +196,16 @@ Use `--verbose` to see which empty or command-argument `.config` files and `.Enc
 
 This is an early release. Unsupported or incomplete syntax can fail formatting. Interpolated strings and conditional compilation sections can retain their original layout. Razor files with `@preservewhitespace true` skip layout changes. Ambiguous embedded scripts and styles can be preserved as written. Check rendered pages where whitespace matters. Editor buffers use UTF-8. Disk files can also use BOM-marked UTF-16 in either byte order. The CLI preserves that encoding on write. JSON files accept comments and trailing commas. Some mixed Razor constructs retain their internal formatting. See the [remaining project test failures](benchmarks/remaining.md). XML DTDs are unsupported. Atomic replacements preserve file permissions, but can change ownership and extended metadata.
 
+## Versions and layout changes
+
+A formatter update should never surprise you with a large diff. RazorForge follows these rules after 0.2.0.
+
+- **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The only exception is a fix for output that was broken.
+- **Minor releases**, such as 0.4.0, may change the layout. The release notes show each change with an example.
+- **From 1.0 on**, the layout changes at most once a year.
+
+Pin the version in your project so that every developer, editor and pipeline gives the same result.
+
 ## Development
 
 ```sh

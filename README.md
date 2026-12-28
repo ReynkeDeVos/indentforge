@@ -301,4 +301,4 @@ After 0.2.0, RazorForge uses its cache by default too. [How it works](REFERENCE.
 
 **Coverage** · We ran 0.1.5 twice on 29,215 files from MudBlazor, Orchard Core and ASP.NET Core. Only [two intentionally broken test files](benchmarks/remaining.md) raised errors. The second pass produced no further edits. [Test results and benchmark method](benchmarks/README.md).
 
-[All commands](REFERENCE.md#cli) · [Formatting defaults](REFERENCE.md#formatting) · [Known limits](REFERENCE.md#limits) · [Development](REFERENCE.md#development)
+[All commands](REFERENCE.md#cli) · [Formatting defaults](REFERENCE.md#formatting) · [Known limits](REFERENCE.md#limits) · [Layout changes between versions](REFERENCE.md#versions-and-layout-changes) · [Development](REFERENCE.md#development) · [Security](SECURITY.md) · [MIT License](LICENSE)
