@@ -7,7 +7,7 @@ use std::path::Path;
 pub fn applies(path: &Path, src: &str, razor: bool) -> Result<bool> {
     let marker = if razor { "@*#if (" } else { "//#if (" };
     Ok(src.contains(marker)
-        && std::path::absolute(path)?
+        && crate::absolute(path)?
             .ancestors()
             .skip(1)
             .any(|dir| dir.join(".template.config/template.json").is_file()))

@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 pub use config::{ConfigCache, Settings};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
-    path::Path,
+    path::{Component, Path, PathBuf},
 };
 
 #[derive(Clone, Debug, Hash, serde::Serialize)]
@@ -111,6 +111,19 @@ pub fn decode(bytes: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
     Ok(char::decode_utf16(units)
         .collect::<Result<String, _>>()?
         .into())
+}
+
+/// Like `std::path::absolute`, but also resolves `..` on Unix. Otherwise `a/../b` counts as inside `a`.
+pub fn absolute(path: &Path) -> std::io::Result<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in std::path::absolute(path)?.components() {
+        if part == Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(part);
+        }
+    }
+    Ok(out)
 }
 
 pub fn print_config(path: &Path, width: Option<usize>) -> Result<String> {
