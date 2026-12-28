@@ -205,7 +205,7 @@ Add other file types that you edit, such as `**/*.json` or `**/*.css`. The pipel
 
 ## 8. Set up the editors
 
-There are [setups for Rider, VS Code, Neovim and others](../README.md#set-up-your-editor). They read the same `.editorconfig`. Use the same version as in the tool manifest.
+There are [setups for Visual Studio, Rider, VS Code, Neovim and others](../editors/README.md). They read the same `.editorconfig`. Use the same version as in the tool manifest.
 
 ## For a security review
 
