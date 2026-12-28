@@ -621,6 +621,109 @@ fn markup_that_stays_as_written() {
 }
 
 #[test]
+fn inline_js_and_css() {
+    // Razor stays as written, whatever it stands for.
+    assert_eq!(
+        stable(
+            "Page.cshtml",
+            r#"<script nonce="@Nonce">
+const cart={id:@Model.Id,name:'@Model.Name',items:@Html.Raw(Json.Serialize(Model.Items)),n:@(x?1:2)};
+@if(Model.IsOpen){
+    <text>open(1);</text>
+}
+load("@Url.Action("Index","Home")",'__executed');
+@Html.Raw(Model.Setup)
+const text=`a
+  ${cart.id}`;
+</script>
+<style>
+a{color:@Color;width:@(W)px;height:@(H)%}
+@@media (max-width:100px){#@Id{margin:0}}
+</style>
+<script type="application/ld+json">{"id":@Model.Id,"name":"@Model.Name"}</script>"#
+        ),
+        r#"<script nonce="@Nonce">
+    const cart = {
+        id: @Model.Id,
+        name: '@Model.Name',
+        items: @Html.Raw(Json.Serialize(Model.Items)),
+        n: @(x?1:2),
+    };
+    @if(Model.IsOpen){
+        <text>open(1);</text>
+    }
+    load("@Url.Action("Index","Home")", "__executed");
+    @Html.Raw(Model.Setup)
+    const text = `a
+  ${cart.id}`;
+</script>
+<style>
+    a {
+        color: @Color;
+        width: @(W)px;
+        height: @(H)%;
+    }
+    @@media (max-width: 100px) {
+        #@Id {
+            margin: 0;
+        }
+    }
+</style>
+<script type="application/ld+json">
+    { "id": @Model.Id, "name": "@Model.Name" }
+</script>
+"#
+    );
+    // Attributes.
+    assert_eq!(
+        stable(
+            "Attributes.razor",
+            r#"<p style="color:red;width:@(w)px;@Extra" onclick="go( 1,'a' );return   false">a</p>
+<div style="color:red;width:@(w)px;height:@(h)%;background-color:blue;border:1px solid black" class="b"></div>"#
+        ),
+        r#"<p style="color: red; width: @(w)px; @Extra" onclick="go(1, 'a'); return false">a</p>
+<div
+    style="
+        color: red;
+        width: @(w)px;
+        height: @(h)%;
+        background-color: blue;
+        border: 1px solid black
+    "
+    class="b"></div>
+"#
+    );
+    // Also in markup inside C# and in files that need the recovery view.
+    let out = stable(
+        "Template.razor",
+        "<style>a{color:red}</style>\n@code{\nRenderFragment F=>@<div><script>go( 1 )</script></div>;\n}",
+    );
+    assert!(out.starts_with("<style>\n    a {\n"), "{out}");
+    assert!(out.contains("            go(1);\n"), "{out}");
+}
+
+#[test]
+fn inline_code_that_stays_as_written() {
+    for text in [
+        "<script>const a = ;</script>",
+        "<script>@Name (x)</script>",
+        "<script>const a=1 @Rest</script>",
+        // Razor could print `.then()`, so there is no safe place for a semicolon.
+        "<script>\nload()\n@Rest\n</script>",
+        "<script type=\"text/x-template\"><b>{{ a }}</b></script>",
+        "<script lang=\"ts\" type=\"text/typescript\">let a:number=1</script>",
+        "<script type=\"@Type\">let a=1</script>",
+        "<script src=\"a.js\">let a=1</script>",
+        "<p style=\"background:url(&quot;a&quot;)\">a</p>",
+        "<p onclick=\"if(a){b()}\">a</p>",
+        "<p onclick=\"say(\\'a\\')\">a</p>",
+        "<Chart onRender=\"a( 1 )\" Style=\"color:red\" />",
+    ] {
+        assert_eq!(stable("Kept.razor", text).trim_end(), text);
+    }
+}
+
+#[test]
 fn long_razor_expressions_wrap() {
     assert_eq!(
         stable(

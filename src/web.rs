@@ -9,6 +9,15 @@ thread_local! {
 }
 
 pub fn document(src: &str, opts: &Options, ext: &str) -> Result<String, String> {
+    print(src, opts, ext, false)
+}
+
+/// For the value of an HTML attribute, where double quotes would end the value.
+pub fn attribute(src: &str, opts: &Options, ext: &str) -> Result<String, String> {
+    print(src, opts, ext, true)
+}
+
+fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String, String> {
     let tabs = opts.indent == "\t";
     let size = opts.indent_width();
     let path = format!("file.{ext}");
@@ -19,6 +28,10 @@ pub fn document(src: &str, opts: &Options, ext: &str) -> Result<String, String> 
             cfg.layout.indent_width = size;
             cfg.layout.use_tabs = tabs;
             cfg.layout.print_width = opts.width;
+            if attribute {
+                cfg.language.quotes = malva::config::Quotes::PreferSingle;
+                cfg.language.hex_case = malva::config::HexCase::Ignore;
+            }
             let syntax = if ext == "css" {
                 malva::Syntax::Css
             } else {
@@ -113,7 +126,11 @@ pub fn document(src: &str, opts: &Options, ext: &str) -> Result<String, String> 
                 .indent_width(size as u8)
                 .semicolons(Semicolons::Always)
                 .use_braces(UseBraces::Maintain)
-                .quote_style(QuoteStyle::PreferDouble)
+                .quote_style(if attribute {
+                    QuoteStyle::PreferSingle
+                } else {
+                    QuoteStyle::PreferDouble
+                })
                 .arrow_function_use_parentheses(UseParentheses::Force)
                 .trailing_commas(TrailingCommas::OnlyMultiLine)
                 .module_sort_import_declarations(SortOrder::Maintain)
@@ -143,34 +160,4 @@ pub fn document(src: &str, opts: &Options, ext: &str) -> Result<String, String> 
             })
         }
     }
-}
-
-pub fn format(src: &str, opts: &Options, depth: usize, css: bool) -> Result<String, String> {
-    let prefix = opts.indent.repeat(depth);
-    let embedded = Options {
-        width: opts.width.saturating_sub(depth * opts.tab_width).max(20),
-        ..opts.clone()
-    };
-    // Reindenting a multiline template or escaped newline would change its value.
-    if src.contains('`') || src.contains("\\\n") {
-        return Err("cannot reindent a literal spanning lines".into());
-    }
-    // Remove the host indentation before formatting multiline comments.
-    let body = src
-        .lines()
-        .map(|line| line.strip_prefix(&prefix).unwrap_or(line))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let formatted = document(body.trim(), &embedded, if css { "css" } else { "js" })?;
-    Ok(formatted
-        .lines()
-        .map(|line| {
-            if line.is_empty() {
-                String::new()
-            } else {
-                format!("{prefix}{line}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n"))
 }
