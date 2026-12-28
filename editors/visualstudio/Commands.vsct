@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable">
+  <Extern href="vsshlids.h" />
+  <Commands package="Package">
+    <Groups>
+      <Group guid="Commands" id="EditGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_EDIT" />
+      </Group>
+      <Group guid="Commands" id="EditorGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+    </Groups>
+    <Buttons>
+      <Button guid="Commands" id="Format" priority="0x0100" type="Button">
+        <Parent guid="Commands" id="EditGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultDisabled</CommandFlag>
+        <Strings>
+          <ButtonText>Format with RazorForge</ButtonText>
+          <LocCanonicalName>Edit.FormatWithRazorForge</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+  <CommandPlacements>
+    <CommandPlacement guid="Commands" id="Format" priority="0x0100">
+      <Parent guid="Commands" id="EditorGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
+  <Symbols>
+    <GuidSymbol name="Package" value="{b0a4c1f5-5f0e-4d3c-8a36-0f3c6b7f1d21}" />
+    <GuidSymbol name="Commands" value="{7f1f3f0b-1f0b-4b6e-9f0e-2d2b9a3c5e84}">
+      <IDSymbol name="EditGroup" value="0x1010" />
+      <IDSymbol name="EditorGroup" value="0x1020" />
+      <IDSymbol name="Format" value="0x0100" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

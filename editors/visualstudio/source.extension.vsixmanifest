@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
+  <Metadata>
+    <Identity Id="RazorForge.3f0f5f6e-6a3b-4a57-9a4c-6f3a1c0f6d52" Version="@version@" Language="en-US" Publisher="ReynkeDeVos" />
+    <DisplayName>RazorForge</DisplayName>
+    <Description xml:space="preserve">One formatter for C#, Razor, Blazor, MSBuild and web files, with format on save. The formatter is included.</Description>
+    <MoreInfo>https://github.com/ReynkeDeVos/razorforge</MoreInfo>
+    <License>LICENSE.txt</License>
+    <ReleaseNotes>https://github.com/ReynkeDeVos/razorforge/releases</ReleaseNotes>
+    <Icon>icon.png</Icon>
+    <PreviewImage>icon.png</PreviewImage>
+    <Tags>csharp, razor, blazor, formatter, format on save</Tags>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[18.11,)">
+      <ProductArchitecture>amd64</ProductArchitecture>
+    </InstallationTarget>
+    <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[18.11,)">
+      <ProductArchitecture>arm64</ProductArchitecture>
+    </InstallationTarget>
+  </Installation>
+  <Prerequisites>
+    <Prerequisite Id="Microsoft.VisualStudio.Component.CoreEditor" Version="[18.11,)" DisplayName="Visual Studio core editor" />
+  </Prerequisites>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="Project" d:ProjectName="%CurrentProject%" Path="|%CurrentProject%;PkgdefProjectOutputGroup|" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011" />
+  </Assets>
+</PackageManifest>
