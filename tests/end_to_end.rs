@@ -382,6 +382,30 @@ fn editorconfig_values() {
 }
 
 #[test]
+fn css_comments_stay_in_their_value() {
+    let dir = tempdir().unwrap();
+    for name in ["a.css", "a.scss"] {
+        let path = dir.path().join(name);
+        fs::write(
+            &path,
+            "a{left:0/*rtl:ignore*/;color:red/* one *//* two */}\nb{color:red;/* own */top:0!important/* c */;--x:/* d */;content:\"/* s */\"}\nc{color:red\n/* own */}",
+        )
+        .unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "a {\n  left: 0 /*rtl:ignore*/;\n  color: red /* one *//* two */;\n}\nb {\n  color: red; /* own */\n  \
+             top: 0 /* c */ !important;\n  --x: ; /* d */\n  content: \"/* s */\";\n}\nc {\n  color: red;\n  /* own */\n}\n"
+        );
+    }
+}
+
+#[test]
 fn css_math_keeps_parentheses_around_variables() {
     let dir = tempdir().unwrap();
     for name in ["a.css", "a.scss"] {

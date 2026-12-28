@@ -76,9 +76,9 @@ Indentforge prints the result without writing a file.
 <details>
 <summary><strong>Compare Indentforge with 16 alternatives</strong></summary>
 
-**Already happy with Rider?** Its integrated C# and Razor formatter is a strong choice, especially for teams with ReSharper rules. [CleanupCode](https://www.jetbrains.com/help/resharper/CleanupCode.html) brings that tooling to project files and CI. Its documented workflow works on disk. Indentforge takes unsaved buffers over stdin and returns formatted text on stdout without loading a solution. It supports a subset of EditorConfig and cannot promise a clean Rider check.
+**Already happy with Rider?** Its integrated C# and Razor formatter is a strong choice, especially for teams with ReSharper rules. [CleanupCode](https://www.jetbrains.com/help/resharper/CleanupCode.html) brings that tooling to project files and CI. Its documented workflow works on disk. Indentforge takes unsaved buffers over stdin and returns formatted text on stdout without loading a solution. It follows the .NET formatting options in EditorConfig but not the `resharper_*` ones, so it cannot promise a clean Rider check.
 
-**CSharpier + RazorFmt** is a good combination for teams that want CSharpier’s exact C# style and Roslyn formatting in Razor. Indentforge uses the same wrapping rules in both places. Some complex templates still fail. [See the large-project tests](benchmarks/README.md).
+**CSharpier + RazorFmt** is a good combination for teams that want CSharpier’s exact C# style and Roslyn formatting in Razor. Indentforge uses the same wrapping rules in both places. In MudBlazor, Orchard Core and ASP.NET Core it rejects two files, and both are [broken on purpose](benchmarks/remaining.md). [See the large-project tests](benchmarks/README.md).
 
 ✅ Supported · ◐ Partial, optional or delegated · 🧪 Experimental · ❌ Outside the documented scope · ? Unconfirmed · — No Razor support
 

@@ -9,21 +9,26 @@ thread_local! {
 }
 
 const NAMED: &str = "cAlC(";
+const COMMENT: &str = "cOmMeNt";
 
-/// The CSS printer drops parentheses in `calc()` that the order of operations does not need.
-/// `calc(1px - (var(--x)))` does need them if `--x` is `1px + 2px`. With a name they stay.
-fn name_parens(src: &str) -> Option<String> {
-    if src.contains(NAMED) {
-        return None;
-    }
-    let mut out = src.to_owned();
-    // Of each open parenthesis: where it is, whether it is inside math, whether it has no name.
-    let mut open: Vec<(usize, bool, bool)> = vec![];
-    let mut named = vec![];
+enum Css {
+    Byte(u8),
+    /// Where the comment ends.
+    Comment(usize),
+}
+
+/// Everything outside strings, with its position. None if a comment has no end.
+fn scan_css(src: &str) -> Option<Vec<(usize, Css)>> {
+    let mut found = vec![];
     let mut i = 0;
     while i < src.len() {
+        let start = i;
         match src.as_bytes()[i] {
-            b'/' if src[i..].starts_with("/*") => i += src[i + 2..].find("*/")? + 3,
+            b'/' if src[i..].starts_with("/*") => {
+                i += src[i + 2..].find("*/")? + 4;
+                found.push((start, Css::Comment(i)));
+                continue;
+            }
             b'/' if src[i..].starts_with("//") && !src[..i].ends_with(':') => {
                 i += src[i..].find('\n').unwrap_or(0);
             }
@@ -38,8 +43,82 @@ fn name_parens(src: &str) -> Option<String> {
                         break;
                     }
                 }
+                found.push((start, Css::Byte(quote)));
             }
-            b'(' => {
+            b => found.push((i, Css::Byte(b))),
+        }
+        i += 1;
+    }
+    Some(found)
+}
+
+fn own_line(src: &str, at: usize) -> bool {
+    let before = src[..at].trim_end_matches([' ', '\t']);
+    before.ends_with(['\n', '\r'])
+}
+
+/// The CSS printer moves a comment at the end of a value behind the semicolon. Tools such as RTLCSS
+/// then apply it to the next declaration. As a word, it stays in the value.
+fn name_comments(src: &str) -> Option<(String, Vec<(String, &str)>)> {
+    if !src.contains("/*") || src.contains(COMMENT) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut names = vec![];
+    let mut copied = 0;
+    let mut before = b';';
+    // Of the current statement: whether it can have a value, and where `!important` starts.
+    let (mut value, mut flag) = (false, None);
+    let mut comments: Option<std::ops::Range<usize>> = None;
+    for (at, found) in scan_css(src)? {
+        match found {
+            Css::Comment(end) => comments = Some(comments.map_or(at, |c| c.start)..end),
+            Css::Byte(b) if b.is_ascii_whitespace() => {}
+            Css::Byte(b) => {
+                if let Some(range) = comments.take()
+                    && value
+                    // Without a semicolon, a comment on its own line is not part of the value.
+                    && (b == b';' || b == b'}' && !own_line(src, range.start))
+                    && !matches!(before, b';' | b'{' | b'}' | b':')
+                {
+                    let text = &src[range.clone()];
+                    let name = format!("{COMMENT}{}x", names.len());
+                    let name = format!("{name:x<0$}", text.chars().count());
+                    let at = flag.unwrap_or(range.start);
+                    out.push_str(src[copied..at].trim_end());
+                    out.push(' ');
+                    out.push_str(&name);
+                    out.push(' ');
+                    out.push_str(&src[at..range.start]);
+                    copied = range.end;
+                    names.push((name, text));
+                }
+                if matches!(before, b';' | b'{' | b'}') {
+                    (value, flag) = (b != b'@', None);
+                }
+                if b == b'!' {
+                    flag = Some(at);
+                }
+                before = b;
+            }
+        }
+    }
+    out.push_str(&src[copied..]);
+    (!names.is_empty()).then_some((out, names))
+}
+
+/// The CSS printer drops parentheses in `calc()` that the order of operations does not need.
+/// `calc(1px - (var(--x)))` does need them if `--x` is `1px + 2px`. With a name they stay.
+fn name_parens(src: &str) -> Option<String> {
+    if src.contains(NAMED) {
+        return None;
+    }
+    // Of each open parenthesis: where it is, whether it is inside math, whether it has no name.
+    let mut open: Vec<(usize, bool, bool)> = vec![];
+    let mut named = vec![];
+    for (i, found) in scan_css(src)? {
+        match found {
+            Css::Byte(b'(') => {
                 let before = &src[..i];
                 let name = before
                     .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '}'))
@@ -51,7 +130,7 @@ fn name_parens(src: &str) -> Option<String> {
                     .any(|f| name.eq_ignore_ascii_case(f));
                 open.push((i, calc || bare && math, bare && math));
             }
-            b')' => {
+            Css::Byte(b')') => {
                 if let Some((start, _, true)) = open.pop()
                     && ["var(", "env(", "attr(", "#{"]
                         .iter()
@@ -62,8 +141,8 @@ fn name_parens(src: &str) -> Option<String> {
             }
             _ => {}
         }
-        i += 1;
     }
+    let mut out = src.to_owned();
     named.sort_unstable();
     for &at in named.iter().rev() {
         out.replace_range(at..=at, NAMED);
@@ -102,7 +181,7 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
             } else {
                 malva::Syntax::Scss
             };
-            let print = |s: &str| {
+            let format = |s: &str| {
                 let out = malva::format_text(s, syntax, &cfg).map_err(|e| e.to_string())?;
                 let parens = |s: &str| s.matches('(').count();
                 if parens(&out) < parens(s)
@@ -113,6 +192,18 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
                     return Ok(out.replace(NAMED, "("));
                 }
                 Ok(out)
+            };
+            let print = |s: &str| {
+                // Not every place for a comment has room for a word.
+                if let Some((named, names)) = name_comments(s)
+                    && let Ok(mut out) = format(&named)
+                {
+                    for (name, text) in names {
+                        out = out.replacen(&name, text, 1);
+                    }
+                    return Ok(out);
+                }
+                format(s)
             };
             // Razor escapes CSS at-rules. Old IE media queries use an escaped zero.
             match print(src) {
