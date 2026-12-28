@@ -90,8 +90,8 @@ Set `RF` to an absolute RazorForge checkout path. Put the release CLI, CSharpier
 for repo in MudBlazor OrchardCore aspnetcore; do
   razorforge list-files "$repo" > "$repo.files"
   cp -a "$repo" "$repo.out"
-  (cd "$repo.out" && razorforge format . --verbose) 2> "$repo.errors" || test $? -eq 2
-  (cd "$repo.out" && razorforge check . --verbose) > "$repo.drift" 2> "$repo.errors2" || test $? -eq 2
+  (cd "$repo.out" && razorforge format . --no-cache --verbose) 2> "$repo.errors" || test $? -eq 2
+  (cd "$repo.out" && razorforge check . --no-cache --verbose) > "$repo.drift" 2> "$repo.errors2" || test $? -eq 2
   grep -c '^razorforge:' "$repo.errors"
   wc -l "$repo.drift"
 done

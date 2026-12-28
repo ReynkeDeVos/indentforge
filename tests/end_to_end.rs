@@ -813,7 +813,6 @@ fn cache_is_on_by_default() {
         home.join("razorforge/clean-files")
     };
     fs::write(root.join("A.cs"), "class A\n{\n    int x;\n}\n").unwrap();
-    fs::write(root.join("Empty.config"), "").unwrap();
     // Nothing to remember when the result goes to stdout or the cache is off.
     for args in [
         &["A.cs"][..],
@@ -826,10 +825,7 @@ fn cache_is_on_by_default() {
     assert!(run(&["check"]).status.success());
     let first = fs::read(&cache).unwrap();
     assert!(first.len() > 19);
-    // Skipped files are still reported as preserved.
-    let verbose = run(&["check", "--verbose"]);
-    assert!(String::from_utf8_lossy(&verbose.stderr).contains("Preserved"));
-    // A damaged cache starts over, and a missing directory only means no cache.
+    // A damaged cache starts over, and an unusable directory only means no cache.
     fs::write(&cache, "damaged").unwrap();
     assert!(run(&["check"]).status.success());
     assert_eq!(fs::read(&cache).unwrap().len(), first.len());

@@ -361,11 +361,6 @@ fn process(
     if args.stdin_filepath.is_some() && ignored(path, false, args.verbose, &mut HashMap::new())? {
         return Ok((!args.diff && !args.check).then(|| input.into_owned()));
     }
-    if args.verbose
-        && let Some(reason) = razorforge::preserved_reason(path, &input)
-    {
-        eprintln!("Preserved {} ({reason})", path.display());
-    }
     let settings = razorforge::settings(path, &input, args.width, configs)?;
     let entry = cache.zip(settings.as_ref()).and_then(|(cache, cfg)| {
         Some((cache, razorforge::fingerprint(path, &bytes, &input, cfg)?))
@@ -377,6 +372,11 @@ fn process(
         Some(cfg) => razorforge::format_with(path, &input, &cfg)?,
         None => input.clone().into_owned(),
     };
+    if args.verbose
+        && let Some(reason) = razorforge::preserved_reason(path, &input)
+    {
+        eprintln!("Preserved {} ({reason})", path.display());
+    }
     if !args.check && !args.write && !args.diff {
         return Ok(Some(output));
     }
