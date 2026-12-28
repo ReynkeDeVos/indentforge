@@ -286,6 +286,295 @@ fn cli_commands() {
 }
 
 #[test]
+fn editorconfig_values() {
+    let dir = tempdir().unwrap();
+    let format = |name: &str, settings: &str, src: &str| {
+        fs::write(
+            dir.path().join(".editorconfig"),
+            format!("root = true\n[*]\n{settings}\n"),
+        )
+        .unwrap();
+        let path = dir.path().join(name);
+        fs::write(&path, src).unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{settings}: {output:?}");
+        fs::read_to_string(path).unwrap()
+    };
+    let class = "class C : B { int P { get { return 1; } } void M() { if (a) { F(); } } }";
+    // Lists, the older severity suffix and comments after a value.
+    for value in ["methods,properties", "properties , methods:silent # why"] {
+        assert_eq!(
+            format(
+                "a.cs",
+                &format!("csharp_new_line_before_open_brace = {value}"),
+                class
+            ),
+            "class C : B {\n    int P\n    {\n        get {\n            return 1;\n        }\n    }\n\n    \
+             void M()\n    {\n        if (a) {\n            F();\n        }\n    }\n}\n"
+        );
+    }
+    format("a.cs", "max_line_length = 120 # wide screens", class);
+    // The same results as `dotnet format`.
+    let body = "for (int i = 0; i < 3; i++) F(G(), (int)(a + b[0]), new int[1, 2], new int[] { });";
+    for (setting, expected) in [
+        (
+            "zz = 1",
+            "for (int i = 0; i < 3; i++)\n    F(G(), (int)(a + b[0]), new int[1, 2], new int[] { });\n",
+        ),
+        (
+            "csharp_space_between_parentheses = control_flow_statements, type_casts",
+            "for ( int i = 0; i < 3; i++ )\n    F(G(), ( int )(a + b[0]), new int[1, 2], new int[] { });\n",
+        ),
+        (
+            "csharp_space_between_parentheses = expressions",
+            "for (int i = 0; i < 3; i++)\n    F(G(), (int)( a + b[0] ), new int[1, 2], new int[] { });\n",
+        ),
+        (
+            "csharp_space_before_semicolon_in_for_statement = true\ncsharp_space_after_semicolon_in_for_statement = false",
+            "for (int i = 0 ;i < 3 ;i++)\n    F(G(), (int)(a + b[0]), new int[1, 2], new int[] { });\n",
+        ),
+        (
+            "csharp_space_before_open_square_brackets = true\ncsharp_space_between_empty_square_brackets = true",
+            "for (int i = 0; i < 3; i++)\n    F(G(), (int)(a + b [0]), new int [1, 2], new int [ ] { });\n",
+        ),
+        (
+            "csharp_space_between_method_call_empty_parameter_list_parentheses = true",
+            "for (int i = 0; i < 3; i++)\n    F(G( ), (int)(a + b[0]), new int[1, 2], new int[] { });\n",
+        ),
+        (
+            "csharp_space_around_binary_operators = none",
+            "for (int i = 0; i<3; i++)\n    F(G(), (int)(a+b[0]), new int[1, 2], new int[] { });\n",
+        ),
+    ] {
+        assert_eq!(format("a.cs", setting, body), expected, "{setting}");
+    }
+    assert_eq!(
+        format(
+            "a.cs",
+            "csharp_space_before_colon_in_inheritance_clause = false\ncsharp_space_between_method_declaration_empty_parameter_list_parentheses = true",
+            "class C : B { C() : base() { } }"
+        ),
+        "class C: B\n{\n    C( ) : base()\n    {\n    }\n}\n"
+    );
+    // A space would end an implicit Razor expression.
+    let spaces = "csharp_space_before_dot = true\ncsharp_space_before_open_square_brackets = true\ncsharp_space_between_method_call_name_and_opening_parenthesis = true";
+    assert_eq!(
+        format("a.razor", spaces, "<p>@a.B(1)[0].C</p>\n<p>@(a.B(1))</p>"),
+        "<p>@a.B(1)[0].C</p>\n<p>@(a .B (1))</p>\n"
+    );
+    let blocks = "@try { <p>x</p> } catch (Exception e) { <p>y</p> } finally { <p>z</p> }";
+    assert_eq!(
+        format("a.razor", "csharp_new_line_before_catch = false", blocks),
+        "@try\n{\n    <p>x</p>\n} catch (Exception e)\n{\n    <p>y</p>\n}\nfinally\n{\n    <p>z</p>\n}\n"
+    );
+    let switch = "@switch (x)\n{\ncase 1:\n<p>a</p>\nbreak;\ncase 2:\n{ <p>b</p> }\nbreak;\n}";
+    assert_eq!(
+        format(
+            "a.razor",
+            "csharp_indent_switch_labels = false\ncsharp_indent_case_contents_when_block = false",
+            switch
+        ),
+        "@switch (x)\n{\ncase 1:\n    <p>a</p>\n    break;\ncase 2:\n{\n    <p>b</p>\n}\nbreak;\n}\n"
+    );
+    assert_eq!(
+        format("a.razor", "", switch),
+        "@switch (x)\n{\n    case 1:\n        <p>a</p>\n        break;\n    case 2:\n        {\n            <p>b</p>\n        }\n        break;\n}\n"
+    );
+    // The comment is gone before `tab` is replaced by `tab_width`.
+    assert_eq!(
+        format(
+            "a.cs",
+            "indent_size = tab # why\ntab_width = 2",
+            "class C { int x; }"
+        ),
+        "class C\n{\n  int x;\n}\n"
+    );
+    for (setting, src, expected) in [
+        (
+            "csharp_space_before_open_square_brackets = true\ncsharp_space_between_empty_square_brackets = true",
+            "int[] a = new[] { 1 }; var b = a?[0] is [];",
+            "int [ ] a = new [ ] { 1 };\nvar b = a? [0] is [ ];\n",
+        ),
+        (
+            "csharp_space_before_comma = true",
+            "int[,] a = new int[1, 2];",
+            "int[,] a = new int[1 , 2];\n",
+        ),
+        (
+            "csharp_space_before_semicolon_in_for_statement = true",
+            "for (; x < 3;) F();",
+            "for (; x < 3 ;)\n    F();\n",
+        ),
+        (
+            "dotnet_style_operator_placement_when_wrapping = end_of_line",
+            "var ok = first // why\n&& second;",
+            "var ok = first // why\n    &&\n    second;\n",
+        ),
+        (
+            "csharp_indent_labels = flush_left\nmax_line_length = 30",
+            "Run(firstArgument, x => { retry: goto retry; });",
+            "Run(\n    firstArgument,\n    x =>\n    {\nretry:\n        goto retry;\n    }\n);\n",
+        ),
+        (
+            "csharp_space_after_keywords_in_control_flow_statements = false\ncsharp_space_between_parentheses = expressions",
+            "var a = p is (A() or B()) ? 1 : when();",
+            "var a = p is ( A() or B() ) ? 1 : when();\n",
+        ),
+    ] {
+        assert_eq!(format("a.cs", setting, src), expected, "{setting}");
+    }
+    // `!` and `==` would become `!=` and `=`.
+    assert_eq!(
+        format(
+            "a.cs",
+            "csharp_space_around_binary_operators = none",
+            "var x = a! == b;"
+        ),
+        "var x = a! ==b;\n"
+    );
+    assert_eq!(
+        format("a.ts", "quote_type = single", "f(\"a\", \"it's\")"),
+        "f('a', \"it's\");\n"
+    );
+}
+
+#[test]
+fn css_comments_stay_in_their_value() {
+    let dir = tempdir().unwrap();
+    for name in ["a.css", "a.scss"] {
+        let path = dir.path().join(name);
+        fs::write(
+            &path,
+            "a{left:0/*rtl:ignore*/;color:red/* one *//* two */}\nb{color:red;/* own */top:0!important/* c */;--x:/* d */;content:\"/* s */\"}\nc{color:red\n/* own */}",
+        )
+        .unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "a {\n  left: 0 /*rtl:ignore*/;\n  color: red /* one */ /* two */;\n}\nb {\n  color: red; /* own */\n  \
+             top: 0 /* c */ !important;\n  --x: ; /* d */\n  content: \"/* s */\";\n}\nc {\n  color: red;\n  /* own */\n}\n"
+        );
+    }
+}
+
+#[test]
+fn css_that_only_looks_unusual() {
+    let dir = tempdir().unwrap();
+    for (name, expected) in [
+        (
+            "a.css",
+            "@container style((--r: 16/9)) {\n  a {\n    width: calc(1px - (var(--z)));\n  }\n}\nb {\n  \
+             b: my-url(/* ( */ 1px);\n  c: d /* e */;\n  /* own */\n}\nc {\n  width: min(var(--é), 1px);\n  content: \"\u{e000}\u{e001}(\";\n  \
+             c: d /* e\n  f */;\n  g: h;\n}\n",
+        ),
+        (
+            "b.css",
+            "/* clamp(min, val, max; see spec) */\n.box {\n  width: calc((var(--x, {a}) + 1px) / 2);\n}\n\
+             @media screen {\n  a {\n    content: \"calc(\";\n  }\n}\n",
+        ),
+        ("c.css", "@import \"calc(.css\";\n/* malva-ignore-file */\n"),
+        (
+            "b.scss",
+            "@mixin foo {\n  // calc(\n  a {\n    color: red;\n  }\n}\n",
+        ),
+        (
+            "a.scss",
+            "$x: \"hello #{\"(\"} #{\"/*\"} world\";\n$y: a, b /* c */ !default;\n\
+             $m: map.get((\"a\": var(--x), \"b\": 2), \"a\");\na {\n  left: 0 /*rtl:ignore*/;\n  \
+             top: #{$x} /* c */;\n  right: 0 /* c */ // d\n    !important;\n  @include foo(#{$x}); /* c */\n  font: {\n    family: x /* d */;\n  }\n  \
+             width: calc(1px - (#{$x} * 2));\n}\n",
+        ),
+    ] {
+        let path = dir.path().join(name);
+        fs::write(&path, expected).unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
+#[test]
+fn unfinished_scss_is_an_error() {
+    let dir = tempdir().unwrap();
+    // The parser would never return for the first five, and it crashes on the last.
+    for src in [
+        "a { width: calc(1px - // ) }",
+        "a { width: calc(1px - $x { }",
+        "--x: calc(1px",
+        "a { width: c\\61 lc(1px",
+        "a { width: calc(#{min(1px /* x",
+        "color: red * ",
+    ] {
+        fs::write(dir.path().join("a.scss"), src).unwrap();
+        fs::write(dir.path().join("b.css"), "a{background:url(//x.y/(z)}").unwrap();
+        fs::write(dir.path().join("c.css"), "a{background:url(//x.y/z)}").unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{src}");
+        assert_eq!(fs::read_to_string(dir.path().join("a.scss")).unwrap(), src);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("c.css")).unwrap(),
+            "a {\n  background: url(//x.y/z);\n}\n"
+        );
+    }
+}
+
+#[test]
+fn css_math_in_any_function() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("a.css");
+    let expected = "a {\n  --x: ★(1);\n  background: url(//a.b/c.png);\n  left: calc(1px - (VAR(--x)));\n  \
+                    top: round(nearest, 1px - (var(--x)), 1px);\n  right: calc(1px - (var(--x, url(//a.png))));\n}\n";
+    fs::write(&path, expected.replace(['\n', ' '], " ")).unwrap();
+    let output = indentforge()
+        .args(["format", "--no-cache"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+fn css_math_keeps_parentheses_around_variables() {
+    let dir = tempdir().unwrap();
+    for name in ["a.css", "a.scss"] {
+        let path = dir.path().join(name);
+        fs::write(
+            &path,
+            "/* it's ( é */\na{width:calc(1px - (var(--x)));top:calc(2*(3*4px) - (var(--y)/2));content:\"calc((var(--x)))\"}",
+        )
+        .unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            "/* it's ( é */\na {\n  width: calc(1px - (var(--x)));\n  top: calc(2 * 3 * 4px - (var(--y) / 2));\n  content: \"calc((var(--x)))\";\n}\n"
+        );
+    }
+}
+
+#[test]
 fn dotnet_web_project_scope() {
     for name in [
         "App.jsx",

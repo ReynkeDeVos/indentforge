@@ -16,16 +16,58 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// The kinds of code whose opening brace gets its own line.
+#[derive(Clone, Copy, Debug, Hash, serde::Serialize)]
+pub struct Braces {
+    pub types: bool,
+    pub methods: bool,
+    pub properties: bool,
+    pub accessors: bool,
+    pub control_blocks: bool,
+    pub anonymous_methods: bool,
+    pub lambdas: bool,
+    pub anonymous_types: bool,
+    pub initializers: bool,
+}
+
+impl Braces {
+    pub fn all(on: bool) -> Self {
+        Self {
+            types: on,
+            methods: on,
+            properties: on,
+            accessors: on,
+            control_blocks: on,
+            anonymous_methods: on,
+            lambdas: on,
+            anonymous_types: on,
+            initializers: on,
+        }
+    }
+}
+
+/// How far `goto` labels are indented compared with the statements around them.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelIndent {
+    FlushLeft,
+    OneLess,
+    Same,
+}
+
 #[derive(Clone, Debug, Hash, serde::Serialize)]
 pub struct Options {
     pub width: usize,
     pub indent: String,
     pub tab_width: usize,
-    pub brace_new_line: bool,
+    pub brace_new_line: Braces,
     pub space_after_comma: bool,
     pub space_after_keywords: bool,
     pub space_around_binary: bool,
-    pub space_in_parens: bool,
+    pub space_in_expressions: bool,
+    pub space_in_control_flow: bool,
+    pub space_in_casts: bool,
+    pub space_in_other_parens: bool,
     pub newline_before_else: bool,
     pub space_before_comma: bool,
     pub space_after_cast: bool,
@@ -36,6 +78,22 @@ pub struct Options {
     pub space_inside_brackets: bool,
     pub newline_before_catch: bool,
     pub newline_before_finally: bool,
+    pub space_in_empty_call: bool,
+    pub space_in_empty_declaration: bool,
+    pub space_before_brackets: bool,
+    pub space_in_empty_brackets: bool,
+    pub space_before_dot: bool,
+    pub space_after_dot: bool,
+    pub space_before_base_colon: bool,
+    pub space_after_base_colon: bool,
+    pub space_before_for_semicolon: bool,
+    pub space_after_for_semicolon: bool,
+    pub indent_switch_labels: bool,
+    pub indent_case_contents: bool,
+    pub indent_case_block: bool,
+    pub label_indent: LabelIndent,
+    pub operator_at_line_end: bool,
+    pub single_quotes: bool,
     pub wrap_attributes: bool,
     pub sort_named_imports_exports: bool,
 }
@@ -55,11 +113,14 @@ impl Default for Options {
             width: 100,
             indent: "    ".into(),
             tab_width: 4,
-            brace_new_line: true,
+            brace_new_line: Braces::all(true),
             space_after_comma: true,
             space_after_keywords: true,
             space_around_binary: true,
-            space_in_parens: false,
+            space_in_expressions: false,
+            space_in_control_flow: false,
+            space_in_casts: false,
+            space_in_other_parens: false,
             newline_before_else: true,
             space_before_comma: false,
             space_after_cast: false,
@@ -70,6 +131,22 @@ impl Default for Options {
             space_inside_brackets: false,
             newline_before_catch: true,
             newline_before_finally: true,
+            space_in_empty_call: false,
+            space_in_empty_declaration: false,
+            space_before_brackets: false,
+            space_in_empty_brackets: false,
+            space_before_dot: false,
+            space_after_dot: false,
+            space_before_base_colon: true,
+            space_after_base_colon: true,
+            space_before_for_semicolon: false,
+            space_after_for_semicolon: true,
+            indent_switch_labels: true,
+            indent_case_contents: true,
+            indent_case_block: true,
+            label_indent: LabelIndent::OneLess,
+            operator_at_line_end: false,
+            single_quotes: false,
             wrap_attributes: true,
             sort_named_imports_exports: false,
         }
@@ -243,26 +320,31 @@ pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> 
     } else {
         text
     };
-    let rendered = match lang {
-        Language::Web
-            if matches!(ext.as_str(), "json" | "jsonc")
-                && template::applies(path, text, false)? =>
-        {
-            Ok(template::format(text, opts, false)?)
-        }
-        Language::CSharp => csharp::format(text, opts),
-        Language::Razor => razor::format(text, opts),
-        Language::Yaml => yaml::format(text, opts),
-        Language::Xml => xml::format(text, opts),
-        Language::Web => {
-            let syntax = match ext.as_str() {
-                "slnf" | "webmanifest" => "json",
-                "json" => "jsonc",
-                _ => &ext,
-            };
-            web::document(text, opts, syntax)
-        }
+    let render = || -> Result<Result<String, String>> {
+        Ok(match lang {
+            Language::Web
+                if matches!(ext.as_str(), "json" | "jsonc")
+                    && template::applies(path, text, false)? =>
+            {
+                Ok(template::format(text, opts, false)?)
+            }
+            Language::CSharp => csharp::format(text, opts),
+            Language::Razor => razor::format(text, opts),
+            Language::Yaml => yaml::format(text, opts),
+            Language::Xml => xml::format(text, opts),
+            Language::Web => {
+                let syntax = match ext.as_str() {
+                    "slnf" | "webmanifest" => "json",
+                    "json" => "jsonc",
+                    _ => &ext,
+                };
+                web::document(text, opts, syntax)
+            }
+        })
     };
+    // A crash in a parser is an error in this file. The other files still get formatted.
+    let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
+        .unwrap_or_else(|_| Ok(Err("the parser crashed on this file".into())))?;
     let mut result = match rendered {
         Ok(text) => text,
         Err(_) if lang == Language::Razor && template::applies(path, text, true)? => {

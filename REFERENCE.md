@@ -204,7 +204,31 @@ csharp_new_line_before_open_brace = all
 indentforge_wrap_attributes = true
 ```
 
-Supported properties include `tab_width`, `end_of_line`, `charset` (UTF-8 BOM handling), `max_line_length` (10–1000000, or `off` for a high limit), and the settings above. C# supports selected [spacing and newline options](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/csharp-formatting-options) for braces (all/none), else, catch, finally, commas, casts, operators, control keywords, calls, declarations and brackets. [The settings reader](src/config.rs) lists all recognized keys. Other options are ignored.
+All languages read `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset` (UTF-8 BOM handling), `insert_final_newline` and `max_line_length` (10–1000000, or `off` for a high limit). JS, TS, CSS and SCSS, also inside HTML and Razor, read `quote_type = single`.
+
+C# and Razor follow these [.NET formatting options](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/csharp-formatting-options):
+
+| Option | Values |
+| --- | --- |
+| `csharp_new_line_before_open_brace` | `all`, `none` or a list such as `types, methods` |
+| `csharp_new_line_before_else`, `_catch`, `_finally` | `true`, `false` |
+| `csharp_indent_switch_labels`, `csharp_indent_case_contents`, `csharp_indent_case_contents_when_block` | `true`, `false` |
+| `csharp_indent_labels` | `one_less_than_current`, `flush_left`, `no_change` |
+| `csharp_space_between_parentheses` | a list of `control_flow_statements`, `expressions`, `type_casts` |
+| `csharp_space_around_binary_operators` | `before_and_after`, `none` |
+| the other `csharp_space_*` options | `true`, `false` |
+| `dotnet_style_operator_placement_when_wrapping` | `beginning_of_line`, `end_of_line` |
+
+A severity (`none:silent`) or a comment (`none # why`) after the value is fine.
+
+These have no effect:
+
+- `csharp_preserve_single_line_statements`, `csharp_preserve_single_line_blocks`, `csharp_new_line_before_members_in_*` and `csharp_new_line_between_query_expression_clauses`. The line width decides where such code breaks.
+- `csharp_indent_block_contents` and `csharp_indent_braces`. Block contents are always indented, braces never are.
+- `ignore` for `csharp_space_around_declaration_statements` and `csharp_space_around_binary_operators`. Extra spaces are always removed.
+- `dotnet_sort_system_directives_first`, `dotnet_separate_import_directive_groups` and all code style and naming rules. Indentforge never reorders or rewrites code. Use `dotnet format style` for these.
+
+`case 1: {` on one line needs a brace list without `control_blocks` and `csharp_indent_case_contents_when_block = false`.
 
 ## Limits
 
@@ -298,6 +322,25 @@ Pin the version in your project so that every developer, editor and pipeline giv
 ```
 
 **Blank lines:** one between two properties stays. Before, Indentforge removed it.
+
+**Labels:** a `goto` label is one level left of the code around it, as in Visual Studio. Before, the statement after it moved one level to the right.
+
+```diff
+-    retry:
+-        Connect();
++retry:
++    Connect();
+```
+
+**Comments in conditions:** operators and calls after a line that ends in `// …` are indented.
+
+```diff
+ var size = 1 // Version
+-+ token.Length;
++    + token.Length;
+```
+
+Smaller fixes: `new int[2,3]` becomes `new int[2, 3]`. Parentheses around `var(...)` in CSS `calc()` stay, because the value can depend on them. A CSS comment before a semicolon stays before it, so tools such as RTLCSS still see it with the right value. SCSS with an unclosed parenthesis is reported as an error. Before, Indentforge could hang.
 
 ### 0.3.0
 

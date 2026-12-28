@@ -1,5 +1,5 @@
-use crate::Options;
 use crate::inline_ignore::{InlineIgnore, directive};
+use crate::{LabelIndent, Options};
 use std::{borrow::Cow, ops::Range};
 use tree_sitter::{Node, Parser, Tree};
 
@@ -263,6 +263,7 @@ fn rewrite_within(
         tokens: vec![],
         groups: vec![],
         opts,
+        base: depth,
         limit,
     };
     layout.collect(tree.root_node(), "", "", depth, 0, None)?;
@@ -361,7 +362,13 @@ impl Token<'_> {
             self.parent,
             "binary_expression" | "assignment_expression" | "conditional_expression"
         ) && self.kind == self.text
-            && !matches!(self.text, "this" | "base")
+            && !matches!(self.text, "this" | "base" | "#")
+    }
+    /// Everything that `csharp_space_around_binary_operators` covers.
+    fn binary(&self) -> bool {
+        self.operator() && self.parent != "conditional_expression"
+            || self.parent == "relational_pattern" && self.kind == self.text
+            || self.parent == "with_initializer" && self.text == "="
     }
     fn control(&self) -> bool {
         matches!(
@@ -452,6 +459,8 @@ struct Layout<'a> {
     src: &'a str,
     range: Range<usize>,
     opts: &'a Options,
+    /// The depth of the outermost statements.
+    base: usize,
     limit: usize,
     tokens: Vec<Token<'a>>,
 }
@@ -531,6 +540,8 @@ impl<'a> Layout<'a> {
                 ..Group::default()
             });
         }
+        let own_line = || own_line(n, parent, self.opts);
+        let case_indent = kind == "switch_section" && case_indent(n, self.opts);
         let mut inside = false;
         let mut after_label = false;
         let mut previous = "";
@@ -587,7 +598,14 @@ impl<'a> Layout<'a> {
                 && !(previous == "else" && k == "if_statement");
             let index = self.tokens.len();
             let next = self.groups.len();
-            let context = if expanded && matches!(k, "{" | "}") {
+            let context = if kind == "labeled_statement"
+                && !after_label
+                && self.opts.label_indent == LabelIndent::FlushLeft
+            {
+                "flush_left"
+            } else if expanded && k == "{" && !own_line() {
+                "hugged"
+            } else if expanded && matches!(k, "{" | "}") {
                 "expanded"
             } else if k == "(" && kind == "parameter_list" && parent == "lambda_expression" {
                 "lambda_expression"
@@ -599,7 +617,11 @@ impl<'a> Layout<'a> {
                     && k == kind
                     && n.child_by_field_name("operator").map(|op| op.kind_id())
                         == child.child_by_field_name("operator").map(|op| op.kind_id());
-            let child_depth = depth + usize::from(inside || after_label || unbraced);
+            let child_depth = if kind == "labeled_statement" && !after_label {
+                self.label_depth(depth)
+            } else {
+                depth + usize::from(inside || after_label && case_indent || unbraced)
+            };
             if let Some(last) = ignore.end(child, &mut children, marker, || {
                 k.ends_with("_statement") || k.ends_with("_declaration") || k == "block"
             })? {
@@ -639,7 +661,7 @@ impl<'a> Layout<'a> {
                 continue;
             }
             if k == "{" && expanded {
-                inside = true
+                inside = kind != "switch_body" || self.opts.indent_switch_labels
             }
             if k == "argument_list"
                 && let Some(id) = group
@@ -664,6 +686,12 @@ impl<'a> Layout<'a> {
                     }
                 }
             }
+            let at_end = kind == "binary_expression" && self.opts.operator_at_line_end;
+            let operator = self.tokens[start..index]
+                .iter()
+                .rfind(|t| !t.comment())
+                .is_some_and(Token::operator);
+            let commented = index > 0 && self.tokens[index - 1].text.starts_with("//");
             let t = &mut self.tokens[index];
             if (k == "("
                 && !matches!(
@@ -678,7 +706,7 @@ impl<'a> Layout<'a> {
                 || (k == "{" && !expanded)
             {
                 list = Some(self.groups.len());
-                let brace = k == "{" && self.opts.brace_new_line;
+                let brace = k == "{" && own_line();
                 if brace {
                     t.wrap = list;
                 }
@@ -709,7 +737,9 @@ impl<'a> Layout<'a> {
                     t.wrap = Some(id);
                 }
             } else if matches!(k, "." | "?") && chain(kind)
-                || t.operator() && !child.is_named()
+                || t.operator() && !child.is_named() && !at_end
+                || at_end && operator && !t.comment() && !t.directive()
+                || at_end && t.operator() && commented
                 || kind == "query_expression" && k.ends_with("_clause") && index > start
             {
                 t.wrap = group;
@@ -756,7 +786,9 @@ impl<'a> Layout<'a> {
                     t.gap = Gap::Blank
                 } else if members
                     || unbraced
-                    || (previous == ":" && after_label)
+                    || (previous == ":"
+                        && after_label
+                        && !(k == "block" && hugs_case(self.opts) && !t.comment()))
                     || (kind == "switch_body" && k == "switch_section")
                     || (kind == "accessor_list" && expanded && k == "accessor_declaration")
                 {
@@ -786,6 +818,14 @@ impl<'a> Layout<'a> {
             self.groups[id].end = self.tokens.len();
         }
         Ok(())
+    }
+
+    fn label_depth(&self, depth: usize) -> usize {
+        match self.opts.label_indent {
+            LabelIndent::FlushLeft => self.base,
+            LabelIndent::OneLess => depth.saturating_sub(1).max(self.base),
+            LabelIndent::Same => depth,
+        }
     }
 
     /// Parentheses already indent `(a && b)`. Those of a Razor expression are outside the range.
@@ -820,21 +860,23 @@ impl<'a> Layout<'a> {
         let mut lines = Vec::with_capacity(self.tokens.len() + 1);
         lines.push(0usize);
         widths.push(0);
-        // A break after a block comment stays, so the whole group has to break with it.
-        // It still counts as the space that it was before.
+        // A break after a comment stays, so the whole group has to break with it.
+        // After a block comment it still counts as the space that it was before.
         let mut commented = vec![false; self.groups.len()];
         let mut spaces = Vec::with_capacity(self.tokens.len());
-        let mut comment = false;
+        let mut comment = "";
         for t in &self.tokens {
             let mut space = t.gap == Gap::Space;
-            if comment
+            if !comment.is_empty()
                 && t.gap >= Gap::Line
                 && let Some(id) = t.wrap
+                // The line break before a brace says nothing about its contents.
+                && (comment.starts_with("/*") || self.groups[id].brace != Some(spaces.len()))
             {
                 commented[id] = true;
-                space = true;
+                space |= comment.starts_with("/*");
             }
-            comment = t.text.starts_with("/*");
+            comment = if t.comment() { t.text } else { "" };
             spaces.push(usize::from(space));
             lines.push(lines.last().unwrap() + usize::from(t.gap >= Gap::Line));
             widths.push(widths.last().unwrap() + width(t.text) + usize::from(space));
@@ -882,7 +924,9 @@ impl<'a> Layout<'a> {
                     if let Some(brace) = g.hug
                         && lines[i] == lines[brace]
                     {
-                        let end = brace + usize::from(!opts.brace_new_line);
+                        let t = &self.tokens[brace];
+                        let own_line = t.gap >= Gap::Line || t.wrap.is_some();
+                        let end = brace + usize::from(!own_line);
                         if column + (widths[end] - widths[i]) <= opts.width {
                             return false;
                         }
@@ -927,7 +971,11 @@ impl<'a> Layout<'a> {
                 if gap == Gap::Blank {
                     out.push('\n')
                 }
-                let depth = t.depth + extra - usize::from(opening_brace);
+                let depth = if t.parent == "flush_left" {
+                    self.base
+                } else {
+                    t.depth + extra - usize::from(opening_brace)
+                };
                 for _ in 0..depth {
                     out.push_str(&opts.indent)
                 }
@@ -956,6 +1004,52 @@ impl<'a> Layout<'a> {
     }
 }
 
+/// Whether the opening brace of `n` goes on its own line.
+fn own_line(n: Node, parent: &str, o: &Options) -> bool {
+    let braces = &o.brace_new_line;
+    match n.kind() {
+        "declaration_list" | "enum_member_declaration_list" | "extension_body" => braces.types,
+        "accessor_list" => braces.properties,
+        "switch_body" => braces.control_blocks,
+        "anonymous_object_creation_expression" => braces.anonymous_types,
+        "block" => match parent {
+            "method_declaration"
+            | "constructor_declaration"
+            | "destructor_declaration"
+            | "operator_declaration"
+            | "conversion_operator_declaration"
+            | "local_function_statement" => braces.methods,
+            "accessor_declaration" => braces.accessors,
+            "lambda_expression" => braces.lambdas,
+            "anonymous_method_expression" => braces.anonymous_methods,
+            "switch_section" => {
+                !hugs_case(o) || n.prev_sibling().is_none_or(|before| before.kind() != ":")
+            }
+            // A block of its own never joins the statement before it.
+            "block" | "global_statement" | "labeled_statement" => true,
+            _ => braces.control_blocks,
+        },
+        _ => braces.initializers,
+    }
+}
+
+/// `case 1: {` needs the closing brace below `case`.
+fn hugs_case(o: &Options) -> bool {
+    !o.brace_new_line.control_blocks && !o.indent_case_block
+}
+
+fn case_indent(section: Node, o: &Options) -> bool {
+    let first = section
+        .children(&mut section.walk())
+        .skip_while(|n| n.kind() != ":")
+        .find(|n| !matches!(n.kind(), ":" | "comment"));
+    if first.is_some_and(|n| n.kind() == "block") {
+        o.indent_case_block
+    } else {
+        o.indent_case_contents
+    }
+}
+
 fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     use Gap::*;
     let (x, y) = (a.text, b.text);
@@ -970,7 +1064,7 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     if a.directive() || b.directive() || x.starts_with("//") {
         return line;
     }
-    if x == "{" && a.parent == "expanded" {
+    if x == "{" && matches!(a.parent, "expanded" | "hugged") {
         return Line;
     }
     if b.kind == "documentation_comment" {
@@ -993,8 +1087,8 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
         };
         return if newline || x != "}" { Line } else { Space };
     }
-    if y == "{" && b.parent == "expanded" {
-        return if o.brace_new_line { Line } else { Space };
+    if y == "{" && matches!(b.parent, "expanded" | "hugged") {
+        return if b.parent == "expanded" { Line } else { Space };
     }
     if y == "}" && b.parent == "expanded" {
         return Line;
@@ -1020,17 +1114,38 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     if a.generic() && matches!(x, "<" | ",") && matches!(y, "," | ">") {
         return Tight;
     }
-    if y == "," && o.space_before_comma {
-        return Space;
-    }
-    if matches!(y, "," | ";" | "." | "::" | "->") || matches!(x, "." | "::" | "->") {
-        return Tight;
-    }
+    let spaced = match (x, y) {
+        (_, ";") => {
+            b.parent == "for_statement"
+                && if x == "(" {
+                    o.space_in_control_flow
+                } else {
+                    o.space_before_for_semicolon
+                }
+        }
+        (";", _) if a.parent == "for_statement" && !o.space_after_for_semicolon => false,
+        (_, ".") => x != "?" && o.space_before_dot,
+        (".", _) => a.parent != "member_binding_expression" && o.space_after_dot,
+        ("[" | ",", ",") | (",", "]") if b.parent == "array_rank_specifier" => {
+            o.space_in_empty_brackets
+        }
+        (_, ":") if b.parent == "base_list" => o.space_before_base_colon,
+        (":", _) if a.parent == "base_list" => o.space_after_base_colon,
+        ("[" | ",", ",") if b.parent == "implicit_array_creation_expression" => false,
+        (_, ",") => o.space_before_comma,
+        (_, "::" | "->") | ("::" | "->", _) => false,
+        _ => return other_gap(a, b, o),
+    };
+    if spaced { Space } else { Tight }
+}
+
+fn other_gap(a: &Token, b: &Token, o: &Options) -> Gap {
+    use Gap::*;
+    let (x, y) = (a.text, b.text);
     if y == ":"
         && !matches!(
             b.parent,
             "conditional_expression"
-                | "base_list"
                 | "constructor_initializer"
                 | "type_parameter_constraints_clause"
         )
@@ -1038,7 +1153,7 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
         return Tight;
     }
     if x == "," {
-        return if o.space_after_comma && y != "]" && a.parent != "array_rank_specifier" {
+        return if o.space_after_comma && y != "]" {
             Space
         } else {
             Tight
@@ -1046,24 +1161,36 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     }
     if x == "(" || y == ")" {
         let parent = if x == "(" { a.parent } else { b.parent };
-        let space = o.space_in_parens
-            || match parent {
-                "argument_list" => o.space_inside_call,
-                "parameter_list" => o.space_inside_declaration,
-                _ => false,
-            };
-        return if space && (x, y) != ("(", ")") {
-            Space
-        } else {
-            Tight
+        let empty = (x, y) == ("(", ")");
+        let space = match parent {
+            "argument_list" | "attribute_argument_list" | "positional_pattern_clause" if empty => {
+                o.space_in_empty_call
+            }
+            "parameter_list" | "lambda_expression" if empty => o.space_in_empty_declaration,
+            _ if empty => false,
+            "argument_list"
+            | "attribute_argument_list"
+            | "typeof_expression"
+            | "sizeof_expression"
+            | "default_expression" => o.space_inside_call || o.space_in_other_parens,
+            "parameter_list" | "lambda_expression" => {
+                o.space_inside_declaration || o.space_in_other_parens
+            }
+            "parenthesized_expression" | "parenthesized_pattern" => o.space_in_expressions,
+            "cast_expression" => o.space_in_casts,
+            _ if (if x == "(" { a } else { b }).control() => o.space_in_control_flow,
+            _ => o.space_in_other_parens,
         };
+        return if space { Space } else { Tight };
     }
     if x == "[" || y == "]" {
-        return if o.space_inside_brackets && (x, y) != ("[", "]") {
-            Space
+        let parent = if x == "[" { a.parent } else { b.parent };
+        let space = if (x, y) == ("[", "]") {
+            o.space_in_empty_brackets
         } else {
-            Tight
+            o.space_inside_brackets && parent != "attribute_list"
         };
+        return if space { Space } else { Tight };
     }
     if y == "["
         && x != "{"
@@ -1077,15 +1204,27 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
                 | "implicit_stackalloc_expression"
         )
     {
-        return Tight;
+        return if o.space_before_brackets {
+            Space
+        } else {
+            Tight
+        };
     }
     if y == "("
-        && ((b.parent == "argument_list" && o.space_before_call)
+        && ((matches!(
+            b.parent,
+            "argument_list"
+                | "attribute_argument_list"
+                | "typeof_expression"
+                | "sizeof_expression"
+                | "default_expression"
+                | "positional_pattern_clause"
+        ) && o.space_before_call)
             || (b.parent == "parameter_list" && o.space_before_declaration))
     {
         return Space;
     }
-    if y == "(" && b.control() {
+    if y == "(" && (b.control() || a.kind == "when") {
         return if o.space_after_keywords { Space } else { Tight };
     }
     if y == "("
@@ -1140,7 +1279,11 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     {
         return Tight;
     }
-    if !o.space_around_binary && (a.operator() || b.operator() || x == "=" || y == "=") {
+    // `x as int? ?? y`, `x! == y` and `x as List<int> == y` need their space.
+    if matches!(x, "?" | "!" | ">") && y.starts_with(['?', '=', '>']) {
+        return Space;
+    }
+    if !o.space_around_binary && (a.binary() || b.binary() && b.parent != "relational_pattern") {
         return if matches!(
             (x, y),
             ("-", "-" | "--") | ("+", "+" | "++") | ("&", "&") | ("/", "*")
@@ -1377,7 +1520,7 @@ mod tests {
             assert_eq!(stable(src, &o), expected);
         }
         let o = Options {
-            brace_new_line: false,
+            brace_new_line: crate::Braces::all(false),
             ..o
         };
         // The brace counts when it stays on the line: 40 columns fit, 41 do not.
@@ -1543,15 +1686,77 @@ mod tests {
     }
 
     #[test]
+    fn labels_and_case_blocks() {
+        let src = "switch (x) { case 1: F(); break; case 2: { G(); break; } } again: goto again;";
+        assert_eq!(
+            stable(&format!("void M() {{ {src} }}"), &Options::default()),
+            "void M()\n{\n    switch (x)\n    {\n        case 1:\n            F();\n            break;\n        \
+             case 2:\n            {\n                G();\n                break;\n            }\n    }\n\
+             again:\n    goto again;\n}"
+        );
+        let o = Options {
+            brace_new_line: crate::Braces {
+                methods: true,
+                ..crate::Braces::all(false)
+            },
+            indent_switch_labels: false,
+            indent_case_block: false,
+            label_indent: LabelIndent::Same,
+            ..Options::default()
+        };
+        assert_eq!(
+            stable(&format!("void M() {{ {src} }}"), &o),
+            "void M()\n{\n    switch (x) {\n    case 1:\n        F();\n        break;\n    case 2: {\n        \
+             G();\n        break;\n    }\n    }\n    again:\n    goto again;\n}"
+        );
+    }
+
+    #[test]
+    fn operators_at_the_line_end() {
+        let o = Options {
+            width: 30,
+            operator_at_line_end: true,
+            ..Options::default()
+        };
+        assert_eq!(
+            stable(
+                "var ok = firstCondition && second // why\n && third + 1 > 2;",
+                &o
+            ),
+            "var ok = firstCondition &&\n    second // why\n    &&\n    third + 1 > 2;"
+        );
+        assert_eq!(
+            stable("var ok = firstCondition /* why */ && second && third;", &o),
+            "var ok = firstCondition /* why */ &&\n    second &&\n    third;"
+        );
+        assert_eq!(
+            stable("return a &&\n#if X\nb;\n#else\nc;\n#endif", &o),
+            "return a &&\n#if X\nb;\n#else\nc;\n#endif"
+        );
+    }
+
+    #[test]
+    fn breaks_with_a_line_comment() {
+        assert_eq!(
+            stable(
+                "var size = 1 // version\n+ token.Length;",
+                &Options::default()
+            ),
+            "var size = 1 // version\n    + token.Length;"
+        );
+    }
+
+    #[test]
     fn respects_options() {
         let o = Options {
             indent: "\t".into(),
-            brace_new_line: false,
+            brace_new_line: crate::Braces::all(false),
             newline_before_else: false,
             space_around_binary: false,
             space_after_comma: false,
             space_after_keywords: false,
-            space_in_parens: true,
+            space_in_control_flow: true,
+            space_in_other_parens: true,
             ..Options::default()
         };
         assert_eq!(

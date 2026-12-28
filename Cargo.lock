@@ -571,6 +571,7 @@ dependencies = [
  "oxc_parser",
  "oxc_span",
  "pretty_yaml",
+ "raffia",
  "rayon",
  "roxmltree",
  "saphyr-parser",
