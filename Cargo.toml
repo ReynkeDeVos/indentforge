@@ -31,3 +31,6 @@ tree-sitter-razor-modern = "1.2.1"
 
 [profile.release]
 strip = "symbols"
+
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "3.7", features = ["override"] }

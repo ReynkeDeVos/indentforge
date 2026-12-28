@@ -12,6 +12,11 @@ use std::{
     sync::Mutex,
 };
 
+// musl's own allocator serializes threads and makes formatting a project 15 times slower.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(
     version,

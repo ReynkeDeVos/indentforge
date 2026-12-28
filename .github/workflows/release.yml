@@ -1,0 +1,225 @@
+name: Release
+
+# Builds everything a release needs. A tag like v0.3.0 also creates a draft release, which stays
+# private until somebody publishes it by hand.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - editors/**
+      - install.sh
+      - Cargo.toml
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static musl binaries run on every distribution, including Alpine and old RHEL.
+          - { platform: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { platform: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin }
+          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { platform: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # Windows machines without the Visual C++ runtime need it linked in.
+      RUSTFLAGS: ${{ startsWith(matrix.platform, 'windows') && '-C target-feature=+crt-static' || '' }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - if: startsWith(matrix.platform, 'linux')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup update stable --no-self-update && rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Collect the binary
+        run: |
+          mkdir -p "dist/bin/${{ matrix.platform }}"
+          cp target/${{ matrix.target }}/release/razorforge${{ runner.os == 'Windows' && '.exe' || '' }} "dist/bin/${{ matrix.platform }}/"
+      - name: Try the binary
+        run: |
+          bin=$(echo dist/bin/${{ matrix.platform }}/*)
+          "$bin" --version
+          test "$(printf 'class A{int x;}' | "$bin" --stdin-filepath A.cs | tr -d '\r')" = "$(printf 'class A\n{\n    int x;\n}')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.platform }}
+          path: dist
+          if-no-files-found: error
+
+  licenses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the license tools
+        run: |
+          gh release download 0.9.3 -R EmbarkStudios/cargo-about -p cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          gh release download cargo-cyclonedx-0.5.10 -R CycloneDX/cyclonedx-rust-cargo -p cargo-cyclonedx-x86_64-unknown-linux-musl.tar.xz
+          sha256sum -c <<'SUMS'
+          3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          528be9dd99ae522c3ee14fb881fd0cbf51767e8f12b74248f437e6a66b1a3c1b  cargo-cyclonedx-x86_64-unknown-linux-musl.tar.xz
+          SUMS
+          mkdir -p "$HOME/.cargo/bin"
+          tar xf cargo-about-*.tar.gz --strip-components 1 -C "$HOME/.cargo/bin" --wildcards '*/cargo-about'
+          tar xf cargo-cyclonedx-*.tar.xz --strip-components 1 -C "$HOME/.cargo/bin" --wildcards '*/cargo-cyclonedx'
+          cargo about --version && cargo cyclonedx --version
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Write the license notices and the list of components (SBOM)
+        run: |
+          mkdir dist
+          cargo about generate --locked --fail -c packaging/about.toml packaging/about.hbs -o dist/razorforge-NOTICES.txt
+          cat packaging/runtime-notices.txt >> dist/razorforge-NOTICES.txt
+          cargo cyclonedx --format json --spec-version 1.5 --target all --override-filename razorforge.cdx
+          sed "s|path+file://$PWD|razorforge|g" razorforge.cdx.json > dist/razorforge.cdx.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licenses
+          path: dist
+          if-no-files-found: error
+
+  # Runs once an Artifact Signing account exists. SIGNING_ACCOUNT, SIGNING_PROFILE and
+  # SIGNING_ENDPOINT are repository variables, the AZURE_ values are secrets.
+  sign:
+    if: github.ref_type == 'tag' && vars.SIGNING_ACCOUNT != ''
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        platform: [windows-x64, windows-arm64]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-${{ matrix.platform }}
+          path: dist
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Check the signature
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature (Get-ChildItem dist -Recurse -Filter *.exe).FullName
+          if ($signature.Status -ne 'Valid') { throw "Signature is $($signature.Status)" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.platform }}
+          path: dist
+          overwrite: true
+          if-no-files-found: error
+
+  package:
+    needs: [build, licenses, sign]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: python3 packaging/package.py dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/release
+          if-no-files-found: error
+
+  install:
+    needs: package
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Install the .NET tool from the built packages and use it
+        run: packaging/test-tool.sh "$PWD/release"
+      - name: Install with the shell script and use it
+        if: runner.os != 'Windows'
+        run: |
+          unset XDG_CONFIG_HOME XDG_DATA_HOME
+          export HOME="$RUNNER_TEMP/home"
+          RAZORFORGE_DOWNLOADS="file://$PWD/release" sh install.sh cli
+          RAZORFORGE_DOWNLOADS="file://$PWD/release" sh install.sh nvim
+          printf 'class A{int x;}' | "$HOME/.local/bin/razorforge" --stdin-filepath A.cs
+          grep razorforge "$HOME/.config/nvim/plugin/razorforge.lua"
+
+  publish:
+    if: ${{ !failure() && !cancelled() && github.ref_type == 'tag' }}
+    needs: [package, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Compare the tag with Cargo.toml
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Record how these files were built
+        uses: actions/attest@v4
+        with:
+          subject-checksums: release/SHA256SUMS
+      - name: Record what these files contain
+        uses: actions/attest@v4
+        with:
+          subject-checksums: release/SHA256SUMS
+          sbom-path: release/razorforge.cdx.json
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "RazorForge ${GITHUB_REF_NAME#v}" --generate-notes release/*
+        env:
+          GH_TOKEN: ${{ github.token }}
