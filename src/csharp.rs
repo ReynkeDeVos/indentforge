@@ -368,7 +368,11 @@ struct Group {
     list: bool,
     brace: Option<usize>,
     dots: usize,
+    /// Dots before the first call.
+    path: Vec<usize>,
     call: Option<usize>,
+    /// The brace after a single lambda argument, which needs no line break if it fits.
+    hug: Option<usize>,
 }
 
 fn chain(k: &str) -> bool {
@@ -380,6 +384,30 @@ fn chain(k: &str) -> bool {
             | "element_access_expression"
             | "postfix_unary_expression"
     )
+}
+
+/// `x => { ... }` or `x => new T { ... }` as the only argument. Its braces already lay it out, so
+/// the call keeps it on its own line instead of adding another level.
+fn hugs(list: Node) -> bool {
+    let only = |node: Node<'_>, kind| node.named_child_count() == 1 && node.kind() == kind;
+    if !only(list, "argument_list") {
+        return false;
+    }
+    let argument = list.named_child(0).unwrap();
+    if !only(argument, "argument") {
+        return false;
+    }
+    let lambda = argument.named_child(0).unwrap();
+    lambda.kind() == "lambda_expression"
+        && lambda
+            .child_by_field_name("body")
+            .is_some_and(|body| match body.kind() {
+                "block" | "anonymous_object_creation_expression" => true,
+                "object_creation_expression" | "implicit_object_creation_expression" => {
+                    body.child_by_field_name("initializer").is_some()
+                }
+                _ => false,
+            })
 }
 
 struct Layout<'a> {
@@ -555,12 +583,29 @@ impl<'a> Layout<'a> {
             if k == "{" && expanded {
                 inside = true
             }
-            let t = &mut self.tokens[index];
             if k == "argument_list"
                 && let Some(id) = group
             {
-                self.groups[id].call = Some(index);
+                let g = &mut self.groups[id];
+                g.call = Some(index);
+                // Properties before the first call stay with their object if they fit, as in
+                // `db.Orders`.
+                let mut path = std::mem::take(&mut g.path);
+                if let Some(end) = path.pop()
+                    && !path.is_empty()
+                {
+                    g.dots -= path.len();
+                    let wrap = Some(self.groups.len());
+                    self.groups.push(Group {
+                        end,
+                        ..Group::default()
+                    });
+                    for dot in path {
+                        self.tokens[dot].wrap = wrap;
+                    }
+                }
             }
+            let t = &mut self.tokens[index];
             if (k == "("
                 && !matches!(
                     kind,
@@ -584,6 +629,11 @@ impl<'a> Layout<'a> {
                     ..Group::default()
                 });
             } else if let Some(id) = list {
+                if k == "argument" && hugs(n) {
+                    let brace = self.tokens[index..].iter().position(|t| t.text == "{");
+                    self.groups[id].hug = brace.map(|i| index + i);
+                }
+                let t = &mut self.tokens[index];
                 if matches!(k, ")" | "]" | "}") {
                     if !matches!(previous, "(" | "[" | "{") {
                         self.groups[id].end = index;
@@ -601,7 +651,11 @@ impl<'a> Layout<'a> {
                 if chain(kind)
                     && let Some(id) = group
                 {
-                    self.groups[id].dots += 1
+                    let g = &mut self.groups[id];
+                    g.dots += 1;
+                    if g.call.is_none() {
+                        g.path.push(index);
+                    }
                 }
             }
             if k == ":" && matches!(kind, "switch_section" | "labeled_statement") {
@@ -704,6 +758,11 @@ impl<'a> Layout<'a> {
                 let g = &mut self.groups[id];
                 let split = g.split.get_or_insert_with(|| {
                     if g.end <= i {
+                        return false;
+                    }
+                    if let Some(brace) = g.hug
+                        && column + (widths[brace] - widths[i]) <= opts.width
+                    {
                         return false;
                     }
                     let mut end = g.end + usize::from(g.list);
@@ -1059,6 +1118,58 @@ mod tests {
             ),
             "var r = data\n    .Where(x => x.Active)\n    .Select(x => x.Value)\n    .ToList();"
         );
+    }
+
+    #[test]
+    fn chains_and_single_lambdas() {
+        let o = Options {
+            width: 40,
+            ..Options::default()
+        };
+        for (src, expected) in [
+            (
+                "return _db.Things.Where(x=>x.Active).Select(x=>x.Id).ToList();",
+                "return _db.Things\n    .Where(x => x.Active)\n    .Select(x => x.Id)\n    .ToList();",
+            ),
+            (
+                "users?.Active?.Where(u=>u.IsAdmin)?.Select(u=>u.Id);",
+                "users?.Active\n    ?.Where(u => u.IsAdmin)\n    ?.Select(u => u.Id);",
+            ),
+            (
+                "request.Properties.Add(firstArgument, secondArgument);",
+                "request.Properties.Add(\n    firstArgument,\n    secondArgument\n);",
+            ),
+            (
+                "services.Configure(o=>{o.Enabled=true;});",
+                "services.Configure(o =>\n{\n    o.Enabled = true;\n});",
+            ),
+            (
+                "items.Select(x=>new Item{Id=x.Id,Name=x.Name});",
+                "items.Select(x => new Item\n{\n    Id = x.Id,\n    Name = x.Name\n});",
+            ),
+            (
+                "return first.Property.Second.Property.Third;",
+                "return first\n    .Property\n    .Second\n    .Property\n    .Third;",
+            ),
+            (
+                "source.Property.LongProperty.Child.Call().Next();",
+                "source.Property.LongProperty.Child\n    .Call()\n    .Next();",
+            ),
+            (
+                "source.Property.LongProperty.Child.Another.Call();",
+                "source\n    .Property\n    .LongProperty\n    .Child\n    .Another.Call();",
+            ),
+            (
+                "Configure(async (firstName, secondName) =>{F();});",
+                "Configure(\n    async (firstName, secondName) =>\n    {\n        F();\n    }\n);",
+            ),
+            (
+                "app.Map(\"/\",x=>{Run(x);});",
+                "app.Map(\n    \"/\",\n    x =>\n    {\n        Run(x);\n    }\n);",
+            ),
+        ] {
+            assert_eq!(stable(src, &o), expected);
+        }
     }
 
     #[test]
