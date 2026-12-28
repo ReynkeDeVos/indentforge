@@ -629,7 +629,10 @@ impl<'a> Formatter<'a> {
         let Some(inner) = value.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
             return raw.into();
         };
-        let expr = if inner.starts_with('@') || name.trim().ends_with(":format") {
+        // These hold plain text, all other directive attributes hold C#.
+        let name = name.trim();
+        let text = name == "@formname" || name.ends_with(":event") || name.ends_with(":format");
+        let expr = if text || inner.starts_with('@') {
             n.child(2)
                 .and_then(|c| c.named_child(0))
                 .filter(|&n| self.raw(n) == inner)
@@ -641,7 +644,7 @@ impl<'a> Formatter<'a> {
         } else {
             csharp::expression(inner, self.opts).ok()
         };
-        format!("{}=\"{}\"", name.trim(), expr.as_deref().unwrap_or(inner))
+        format!("{name}=\"{}\"", expr.as_deref().unwrap_or(inner))
     }
 
     // Attribute names and text are hidden tokens. Use the grammar's expression
@@ -1131,6 +1134,25 @@ mod tests {
         assert!(format("<div>", &Options::default()).is_err());
         let nested = "<span>".repeat(150) + &"</span>".repeat(150);
         assert!(format(&nested, &Options::default()).is_err());
+    }
+
+    #[test]
+    fn text_attributes_are_not_expressions() {
+        let text = r#"@formname="edit-form" @bind:event="my-event" @bind-Value:event="on-x""#;
+        let code = r#"@bind="a-b" @onclick="F(a,b)""#;
+        check(
+            &format!("<Form {text} {code} />"),
+            &format!("<Form {text} {} />", r#"@bind="a - b" @onclick="F(a, b)""#),
+            Options {
+                wrap_attributes: false,
+                ..Default::default()
+            },
+        );
+        check(
+            r#"<form @formname="@F(a,b)"></form>"#,
+            r#"<form @formname="@F(a, b)"></form>"#,
+            Options::default(),
+        );
     }
 
     #[test]
