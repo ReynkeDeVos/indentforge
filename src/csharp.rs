@@ -964,6 +964,7 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
         };
     }
     if y == "["
+        && x != "{"
         && matches!(
             b.parent,
             "array_rank_specifier"
@@ -1332,6 +1333,10 @@ mod tests {
                 &o
             ),
             "var x = new Dictionary<string, List<int?>>();\nvar f = (x, y) => x < y ? -x : y++;\nvar s = data[..^1];"
+        );
+        assert_eq!(
+            stable("var o=new JsonObject{[\"a\"]=1,[key]=x[0]};", &o),
+            "var o = new JsonObject { [\"a\"] = 1, [key] = x[0] };"
         );
         assert_eq!(
             stable("for(int i=0;i<5;i++){if(!ok)continue;F(i);}", &o),
