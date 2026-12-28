@@ -11,11 +11,7 @@ pub fn format(src: &str, opts: &Options) -> Result<String, String> {
         Ok(s) => Ok(s),
         Err(original) => {
             let output = render(src, opts, true)?;
-            if !src
-                .split_ascii_whitespace()
-                .flat_map(str::bytes)
-                .eq(output.split_ascii_whitespace().flat_map(str::bytes))
-            {
+            if !crate::same_text(src, &output) {
                 return Err(original);
             }
             Ok(output)
@@ -196,7 +192,6 @@ fn view(src: &str) -> Vec<u8> {
                 continue;
             }
         }
-        let rest = &bytes[i..];
         if rest.starts_with(b"@(")
             && let Some(end) = balanced(&bytes, i + 1, b')')
         {
@@ -635,10 +630,9 @@ impl<'a> Formatter<'a> {
         let expr = if text || inner.starts_with('@') {
             n.child(2)
                 .and_then(|c| c.named_child(0))
-                .filter(|&n| self.raw(n) == inner)
-                .filter(|n| {
-                    n.kind() == "razor_explicit_expression"
-                        || n.kind() == "razor_implicit_expression"
+                .filter(|&n| {
+                    let kinds = ["razor_explicit_expression", "razor_implicit_expression"];
+                    self.raw(n) == inner && kinds.contains(&n.kind())
                 })
                 .map(|n| self.expression(n))
         } else {
@@ -726,13 +720,7 @@ impl<'a> Formatter<'a> {
                     }
             });
         let close = if end == "/>" { " />" } else { ">" };
-        let width = self
-            .opts
-            .indent
-            .chars()
-            .map(|ch| if ch == '\t' { self.opts.tab_width } else { 1 })
-            .sum::<usize>()
-            * depth
+        let width = self.opts.indent_width() * depth
             + chunks.iter().map(|s| s.chars().count()).sum::<usize>()
             + chunks.len()
             - 1

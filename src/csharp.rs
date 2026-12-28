@@ -8,18 +8,12 @@ pub fn format(src: &str, opts: &Options) -> Result<String, String> {
 }
 
 pub fn block(src: &str, opts: &Options, depth: usize, members: bool) -> Result<String, String> {
-    if members {
-        rewrite(src, opts, depth, "class Razor {\n", "\n}", false)
+    let (prefix, suffix) = if members {
+        ("class Razor {\n", "\n}")
     } else {
-        rewrite(
-            src,
-            opts,
-            depth,
-            "class Razor { void Render() {\n",
-            "\n} }",
-            false,
-        )
-    }
+        ("class Razor { void Render() {\n", "\n} }")
+    };
+    rewrite(src, opts, depth, prefix, suffix, false)
 }
 
 pub fn expression(src: &str, opts: &Options) -> Result<String, String> {
@@ -262,10 +256,7 @@ fn rewrite_within(
         let check =
             parse(&mut parser, &formatted).map_err(|e| format!("formatter produced {e}"))?;
         // The grammar omits optional punctuation from its visible children.
-        if !src
-            .bytes()
-            .filter(|b| !b.is_ascii_whitespace())
-            .eq(output.bytes().filter(|b| !b.is_ascii_whitespace()))
+        if !crate::same_text(src, &output)
             || !unchanged(tree.root_node(), check.root_node(), &input, &formatted)
         {
             return Err("formatting would change C# syntax or tokens".into());
@@ -919,7 +910,6 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
                 | "attribute_argument_list"
                 | "typeof_expression"
                 | "sizeof_expression"
-                | "nameof_expression"
                 | "default_expression"
                 | "checked_expression"
                 | "constructor_constraint"

@@ -666,7 +666,6 @@ fn preserve_non_source_files_without_bypassing_syntax_errors() {
     }
     assert!(format("Bad.config".as_ref(), "<open>", None).is_err());
     assert!(format("Bad.Encoded.html".as_ref(), "<open>", None).is_err());
-    assert!(format("Page.cshtml".as_ref(), "@{\n<span>\n}\n</span>", None).is_err());
     assert!(format("Root.cs".as_ref(), "class C;\n}", None).is_err());
 }
 

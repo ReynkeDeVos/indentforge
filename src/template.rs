@@ -125,10 +125,7 @@ pub fn format(src: &str, opts: &Options, is_razor: bool) -> Result<String> {
                 size += width(next);
             }
             ensure!(
-                lines[i]
-                    .split_ascii_whitespace()
-                    .flat_map(str::bytes)
-                    .eq(candidate.split_ascii_whitespace().flat_map(str::bytes)),
+                crate::same_text(lines[i], &candidate),
                 "ambiguous template line"
             );
             match &edits[i] {
