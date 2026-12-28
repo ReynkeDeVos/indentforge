@@ -157,6 +157,26 @@ fn explicit_paths_respect_razorforgeignore() {
 }
 
 #[test]
+fn parent_paths_use_the_rules_of_their_real_directory() {
+    let dir = tempdir().unwrap();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join(".razorforgeignore"), "*.cs\n").unwrap();
+    fs::write(a.join(".editorconfig"), "root=true\n[*]\nindent_size=8\n").unwrap();
+    fs::write(b.join(".editorconfig"), "root=true\n[*]\nindent_size=2\n").unwrap();
+    fs::write(b.join("B.cs"), "class B{int x;}").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        .current_dir(&a)
+        .args(["format", "../b/B.cs"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = fs::read_to_string(b.join("B.cs")).unwrap();
+    assert_eq!(text, "class B\n{\n  int x;\n}\n");
+}
+
+#[test]
 fn cli_ci_contract() {
     let dir = tempdir().unwrap();
     let root = dir.path();

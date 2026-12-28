@@ -236,7 +236,7 @@ fn ignored(
     verbose: bool,
     rules: &mut HashMap<PathBuf, Option<Gitignore>>,
 ) -> Result<bool> {
-    let path = std::path::absolute(input)?;
+    let path = razorforge::absolute(input)?;
     for dir in path.ancestors().skip(1) {
         if !rules.contains_key(dir) {
             rules.insert(dir.to_owned(), ignore_file(dir)?);

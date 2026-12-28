@@ -23,7 +23,7 @@ impl Settings {
         width: Option<usize>,
         configs: &ConfigCache,
     ) -> Result<Self> {
-        let mut props = configs.properties(&std::path::absolute(path)?)?;
+        let mut props = configs.properties(&crate::absolute(path)?)?;
         props.use_fallbacks();
         for (_, value) in props.iter_mut() {
             if value.into_str().bytes().any(|b| b.is_ascii_uppercase()) {
