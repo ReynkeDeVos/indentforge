@@ -2,7 +2,7 @@
 # Install one release into user-owned paths. Never replace an editor config.
 set -eu
 version=0.2.0
-base=https://github.com/ReynkeDeVos/razorforge/releases/download/v$version
+base=${RAZORFORGE_DOWNLOADS:-https://github.com/ReynkeDeVos/razorforge/releases/download/v$version}
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 dir=${XDG_DATA_HOME:-"$HOME/.local/share"}/razorforge/$version
 case "${1:-}" in
@@ -13,17 +13,22 @@ case "${1:-}" in
   cli|vscode) ;;
   *) echo 'Usage: sh install.sh cli|vscode|nvim|lazyvim|helix|zed' >&2; exit 2 ;;
 esac
-if [ "$(uname -sm)" != "Linux x86_64" ]; then
-  echo 'Prebuilt downloads require Linux x64. See the README for source builds.' >&2
-  exit 1
-fi
+case "$(uname -sm)" in
+  'Linux x86_64') platform=linux-x64 ;;
+  'Linux aarch64') platform=linux-arm64 ;;
+  'Darwin x86_64') platform=macos-x64 ;;
+  'Darwin arm64') platform=macos-arm64 ;;
+  *) echo 'There is no download for this system. See the README for source builds.' >&2; exit 1 ;;
+esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-asset=razorforge-$version-linux-x64.tar.gz
-if [ "$1" = vscode ]; then asset=razorforge-$version-linux-x64.vsix; fi
+asset=razorforge-$version-$platform.tar.gz
+if [ "$1" = vscode ]; then asset=razorforge-$version-$platform.vsix; fi
 curl -fsSL "$base/$asset" -o "$asset"
-curl -fsSL "$base/SHA256SUMS" | awk -v file="$asset" '$2 == file' | sha256sum -c -
+curl -fsSL "$base/SHA256SUMS" | awk -v file="$asset" '$2 == file' > sum
+test -s sum
+if command -v sha256sum >/dev/null; then sha256sum -c sum; else shasum -a 256 -c sum; fi
 if [ "$1" = vscode ]; then
   code --install-extension "$tmp/$asset"
   exit
@@ -31,7 +36,8 @@ fi
 tar -xzf "$asset"
 ./razorforge --version
 if [ "$1" = cli ]; then
-  install -Dm755 razorforge "$HOME/.local/bin/razorforge"
+  mkdir -p "$HOME/.local/bin"
+  install -m755 razorforge "$HOME/.local/bin/razorforge"
   echo "Installed $HOME/.local/bin/razorforge. Make sure ~/.local/bin is on PATH."
   exit
 fi
@@ -41,7 +47,8 @@ case "$dir" in
   *) echo 'Use an absolute XDG_DATA_HOME.' >&2; exit 1 ;;
 esac
 case "$dir" in *[!a-zA-Z0-9_./' '-]*) echo 'Use a simple XDG_DATA_HOME path.' >&2; exit 1 ;; esac
-install -Dm755 razorforge "$dir/razorforge"
+mkdir -p "$dir"
+install -m755 razorforge "$dir/razorforge"
 command=razorforge
 if [ "$1" = helix ]; then
   command=razorforge-helix
