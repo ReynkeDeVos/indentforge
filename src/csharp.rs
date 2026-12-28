@@ -395,6 +395,8 @@ struct Group {
     call: Option<usize>,
     /// The brace after a single lambda argument, which needs no line break if it fits.
     hug: Option<usize>,
+    /// Its lines start below the first operand, without another level.
+    aligned: bool,
     /// First token and group of the condition in `a ? b : c`.
     condition: Option<(usize, Option<usize>)>,
 }
@@ -524,7 +526,10 @@ impl<'a> Layout<'a> {
                 ))
         {
             group = Some(self.groups.len());
-            self.groups.push(Group::default());
+            self.groups.push(Group {
+                aligned: kind == "binary_expression" && self.aligned(n),
+                ..Group::default()
+            });
         }
         let mut inside = false;
         let mut after_label = false;
@@ -722,6 +727,7 @@ impl<'a> Layout<'a> {
                 after_label = true
             }
             if index > start {
+                let before = &self.src[self.tokens[index - 1].end..child.start_byte()];
                 let t = &mut self.tokens[index];
                 let blank = (previous == "using_directive"
                     && k != "using_directive"
@@ -743,15 +749,16 @@ impl<'a> Layout<'a> {
                                     | "property_declaration"
                                     | "event_field_declaration"
                             )));
-                if blank {
+                let members = matches!(kind, "declaration_list" | "extension_body")
+                    && previous.ends_with("_declaration")
+                    && k.ends_with("_declaration");
+                if blank || members && before.matches('\n').count() > 1 {
                     t.gap = Gap::Blank
-                } else if unbraced
+                } else if members
+                    || unbraced
                     || (previous == ":" && after_label)
                     || (kind == "switch_body" && k == "switch_section")
                     || (kind == "accessor_list" && expanded && k == "accessor_declaration")
-                    || (matches!(kind, "declaration_list" | "extension_body")
-                        && previous.ends_with("_declaration")
-                        && k.ends_with("_declaration"))
                 {
                     t.gap = t.gap.max(Gap::Line)
                 }
@@ -779,6 +786,24 @@ impl<'a> Layout<'a> {
             self.groups[id].end = self.tokens.len();
         }
         Ok(())
+    }
+
+    /// Parentheses already indent `(a && b)`. Those of a Razor expression are outside the range.
+    fn aligned(&self, n: Node) -> bool {
+        n.parent().is_some_and(|parent| {
+            parent.start_byte() >= self.range.start
+                && matches!(
+                    parent.kind(),
+                    "parenthesized_expression"
+                        | "if_statement"
+                        | "while_statement"
+                        | "do_statement"
+                        | "switch_statement"
+                        | "lock_statement"
+                        | "using_statement"
+                        | "catch_filter_clause"
+                )
+        })
     }
 
     fn render(&mut self, inline: bool, used: usize) -> String {
@@ -839,9 +864,10 @@ impl<'a> Layout<'a> {
                 let forced = commented[id]
                     || prefix.is_some_and(broken)
                     || condition.is_some_and(|(start, _)| line_start > start || gap >= Gap::Line);
-                let steps = 1 + usize::from(
-                    condition.is_some_and(|(_, operators)| operators.is_some_and(broken)),
-                );
+                let steps = usize::from(!self.groups[id].aligned)
+                    + usize::from(
+                        condition.is_some_and(|(_, operators)| operators.is_some_and(broken)),
+                    );
                 let g = &mut self.groups[id];
                 // `column` is still the end of the previous line if this brace starts a new one.
                 let column = if gap >= Gap::Line && g.brace == Some(i) {
@@ -1400,6 +1426,42 @@ mod tests {
             };
             assert_eq!(stable(input, &opts), expected);
         }
+    }
+
+    #[test]
+    fn operators_align_inside_parentheses() {
+        let opts = Options {
+            width: 40,
+            ..Options::default()
+        };
+        for (input, expected) in [
+            (
+                "if (firstCondition && secondCondition && third) { }",
+                "if (\n    firstCondition\n    && secondCondition\n    && third\n)\n{\n}",
+            ),
+            (
+                "x = !(firstCondition || secondCondition || third);",
+                "x = !(\n    firstCondition\n    || secondCondition\n    || third\n);",
+            ),
+            // One argument among others needs the extra level.
+            (
+                "Call(firstCondition && secondCondition && third);",
+                "Call(\n    firstCondition\n        && secondCondition\n        && third\n);",
+            ),
+        ] {
+            assert_eq!(stable(input, &opts), expected);
+        }
+    }
+
+    #[test]
+    fn blank_lines_between_members_stay() {
+        assert_eq!(
+            stable(
+                "class C\n{\n    int A { get; set; }\n    int B { get; set; }\n\n\n    [X] int D { get; set; }\n}",
+                &Options::default()
+            ),
+            "class C\n{\n    int A { get; set; }\n    int B { get; set; }\n\n    [X]\n    int D { get; set; }\n}"
+        );
     }
 
     #[test]

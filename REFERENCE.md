@@ -254,6 +254,20 @@ Pin the version in your project so that every developer, editor and pipeline giv
 +    { Total: > 1000, Customer.IsActive: true } => 0.2m,
 ```
 
+**Conditions:** operators in parentheses line up with the first operand. In call arguments they keep the extra level.
+
+```diff
+ if (
+     order.Customer is { IsActive: true } customer
+-        && customer.Orders.Count > 10
+-        && !order.IsBlocked
++    && customer.Orders.Count > 10
++    && !order.IsBlocked
+ )
+```
+
+**Blank lines:** one between two properties stays. Before, Indentforge removed it.
+
 ### 0.3.0
 
 RazorForge is now called Indentforge. When you update from 0.2.0, install `indentforge`, replace `razorforge` with `indentforge` in scripts and editor settings, and rename these in your project. The old names no longer work:
