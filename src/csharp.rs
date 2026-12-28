@@ -370,6 +370,8 @@ struct Group {
     dots: usize,
     /// Dots before the first call.
     path: Vec<usize>,
+    /// The group those dots move to. If it splits, the calls after it do too.
+    prefix: Option<usize>,
     call: Option<usize>,
     /// The brace after a single lambda argument, which needs no line break if it fits.
     hug: Option<usize>,
@@ -386,28 +388,39 @@ fn chain(k: &str) -> bool {
     )
 }
 
-/// `x => { ... }` or `x => new T { ... }` as the only argument. Its braces already lay it out, so
-/// the call keeps it on its own line instead of adding another level.
-fn hugs(list: Node) -> bool {
-    let only = |node: Node<'_>, kind| node.named_child_count() == 1 && node.kind() == kind;
-    if !only(list, "argument_list") {
-        return false;
+/// The opening brace of `x => { ... }` or `x => new T { ... }` as the only argument. Those braces
+/// already lay it out, so the call keeps it on its own line instead of adding another level.
+fn hug<'a>(list: Node<'a>) -> Option<Node<'a>> {
+    let argument = list.named_child(0)?;
+    let named = usize::from(argument.child_by_field_name("name").is_some());
+    if list.kind() != "argument_list"
+        || list.named_child_count() != 1
+        || argument.kind() != "argument"
+        || argument.named_child_count() != named + 1
+    {
+        return None;
     }
-    let argument = list.named_child(0).unwrap();
-    if !only(argument, "argument") {
-        return false;
+    let lambda = argument.named_child(named as u32)?;
+    if lambda.kind() != "lambda_expression" {
+        return None;
     }
-    let lambda = argument.named_child(0).unwrap();
-    lambda.kind() == "lambda_expression"
-        && lambda
-            .child_by_field_name("body")
-            .is_some_and(|body| match body.kind() {
-                "block" | "anonymous_object_creation_expression" => true,
-                "object_creation_expression" | "implicit_object_creation_expression" => {
-                    body.child_by_field_name("initializer").is_some()
-                }
-                _ => false,
-            })
+    let child = |node: Node<'a>, kind| node.children(&mut node.walk()).find(|n| n.kind() == kind);
+    let mut body = lambda.child_by_field_name("body")?;
+    if matches!(
+        body.kind(),
+        "object_creation_expression" | "implicit_object_creation_expression"
+    ) {
+        body = child(body, "initializer_expression")?;
+    }
+    // Empty initializers never split.
+    let splits = match body.kind() {
+        "block" => true,
+        "anonymous_object_creation_expression" | "initializer_expression" => {
+            body.named_child_count() > 0
+        }
+        _ => false,
+    };
+    child(body, "{").filter(|_| splits)
 }
 
 struct Layout<'a> {
@@ -596,6 +609,7 @@ impl<'a> Layout<'a> {
                 {
                     g.dots -= path.len();
                     let wrap = Some(self.groups.len());
+                    self.groups[id].prefix = wrap;
                     self.groups.push(Group {
                         end,
                         ..Group::default()
@@ -629,8 +643,12 @@ impl<'a> Layout<'a> {
                     ..Group::default()
                 });
             } else if let Some(id) = list {
-                if k == "argument" && hugs(n) {
-                    let brace = self.tokens[index..].iter().position(|t| t.text == "{");
+                if k == "argument"
+                    && let Some(brace) = hug(n)
+                {
+                    let brace = self.tokens[index..]
+                        .iter()
+                        .position(|t| t.text == "{" && t.end == brace.end_byte());
                     self.groups[id].hug = brace.map(|i| index + i);
                 }
                 let t = &mut self.tokens[index];
@@ -755,15 +773,20 @@ impl<'a> Layout<'a> {
                 gap = Gap::Space;
             }
             if !inline && let Some(id) = t.wrap {
+                let prefix = self.groups[id].prefix;
+                let forced = prefix.is_some_and(|id| self.groups[id].split == Some(true));
                 let g = &mut self.groups[id];
                 let split = g.split.get_or_insert_with(|| {
                     if g.end <= i {
                         return false;
                     }
                     if let Some(brace) = g.hug
-                        && column + (widths[brace] - widths[i]) <= opts.width
+                        && lines[i] == lines[brace]
                     {
-                        return false;
+                        let end = brace + usize::from(!opts.brace_new_line);
+                        if column + (widths[end] - widths[i]) <= opts.width {
+                            return false;
+                        }
                     }
                     let mut end = g.end + usize::from(g.list);
                     if g.dots == 1
@@ -780,7 +803,8 @@ impl<'a> Layout<'a> {
                     {
                         end += 1
                     }
-                    if column + (widths[end] - widths[i]) > opts.width
+                    if forced
+                        || column + (widths[end] - widths[i]) > opts.width
                         || g.list && lines[i] != lines[end]
                     {
                         ends[g.end] += 1;
@@ -1148,6 +1172,30 @@ mod tests {
                 "items.Select(x => new Item\n{\n    Id = x.Id,\n    Name = x.Name\n});",
             ),
             (
+                "items.Select(x=>new(){Id=x.Id,Name=x.LongName});",
+                "items.Select(x => new()\n{\n    Id = x.Id,\n    Name = x.LongName\n});",
+            ),
+            (
+                "services.Configure(configure:o=>{F();});",
+                "services.Configure(configure: o =>\n{\n    F();\n});",
+            ),
+            (
+                "someLongName.Select(order=>new Item{});",
+                "someLongName.Select(\n    order => new Item { }\n);",
+            ),
+            (
+                "Run([A(new[]{1})]veryLongParameterName=>{F();});",
+                "Run(\n    [A(new[] { 1 })] veryLongParameterName =>\n    {\n        F();\n    }\n);",
+            ),
+            (
+                "Run((int a,/* c */int b,/* d */int c)=>{F(a,b,c);});",
+                "Run(\n    (\n        int a,\n        /* c */ int b,\n        /* d */ int c\n    ) =>\n    {\n        F(a, b, c);\n    }\n);",
+            ),
+            (
+                "Run((int a, // first\nint b)=>{F(a,b);});",
+                "Run(\n    (\n        int a,\n        // first\n        int b\n    ) =>\n    {\n        F(a, b);\n    }\n);",
+            ),
+            (
                 "return first.Property.Second.Property.Third;",
                 "return first\n    .Property\n    .Second\n    .Property\n    .Third;",
             ),
@@ -1157,7 +1205,15 @@ mod tests {
             ),
             (
                 "source.Property.LongProperty.Child.Another.Call();",
-                "source\n    .Property\n    .LongProperty\n    .Child\n    .Another.Call();",
+                "source\n    .Property\n    .LongProperty\n    .Child\n    .Another\n    .Call();",
+            ),
+            (
+                "this.Service.Handlers.LongNotifications?.OnChanged?.Invoke(sender, eventArguments);",
+                "this\n    .Service\n    .Handlers\n    .LongNotifications\n    ?.OnChanged\n    ?.Invoke(sender, eventArguments);",
+            ),
+            (
+                "source.Property.LongProperty.Child.Another.Call(x=>{F();});",
+                "source\n    .Property\n    .LongProperty\n    .Child\n    .Another\n    .Call(x =>\n    {\n        F();\n    });",
             ),
             (
                 "Configure(async (firstName, secondName) =>{F();});",
@@ -1170,6 +1226,23 @@ mod tests {
         ] {
             assert_eq!(stable(src, &o), expected);
         }
+        let o = Options {
+            brace_new_line: false,
+            ..o
+        };
+        // The brace counts when it stays on the line: 40 columns fit, 41 do not.
+        assert!(
+            stable("services.Configure(parameterNames=>{F();});", &o)
+                .starts_with("services.Configure(parameterNames => {\n")
+        );
+        assert!(
+            stable("services.Configure(parameterNamesX2=>{F();});", &o)
+                .starts_with("services.Configure(parameterNamesX2 => {\n")
+        );
+        assert!(
+            stable("services.Configure(parameterNamesX23=>{F();});", &o)
+                .starts_with("services.Configure(\n")
+        );
     }
 
     #[test]

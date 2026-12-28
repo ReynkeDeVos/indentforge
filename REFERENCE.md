@@ -118,7 +118,7 @@ The preferred width is 100 columns. Long calls and component attributes break ac
 | YAML and YML | Two spaces by default, even with a global tab preference. The formatter checks parsed values, tags, aliases and structure before writing. A final literal or folded block keeps the original trailing line breaks. |
 | HTML, CSS, SCSS, JS, TS, JSON and JSONC | Two spaces and LF. JavaScript and TypeScript prefer double quotes, semicolons, parentheses on arrow parameters and trailing commas in multiline lists. Common .NET appsettings files allow JSON comments. |
 
-A long chain breaks before each call. Properties before the first call stay with their object, and a lambda that is the only argument stays on the line of its call.
+A long chain breaks before each call. Properties before the first call stay with their object, and a lambda with a body in braces stays on the line of its call when it is the only argument.
 
 ```csharp
 var names = _db.Orders
