@@ -703,13 +703,56 @@ a{color:@Color;width:@(W)px;height:@(H)%}
 }
 
 #[test]
+fn nothing_is_added_next_to_inline_razor() {
+    // Razor can print `.then()`, `+ 2`, `, b: 2`, `{ }` or nothing at all.
+    for code in [
+        "load()\n@Rest",
+        "load() // note\n@Rest",
+        "load() @* note *@\n@Rest\ngo();",
+        "const x = 1\n@if (a) { <text>+ 2</text> }",
+        "const x = {\n    a: 1\n    @if (b) {\n        <text>, b: 2</text>\n    }\n};",
+        "const x = {\n    a: \"a long name that keeps this object literal on several lines of the script\",\n    @Rest\n};",
+        "if (ok)\n    @Action\nelse\n    other();",
+        // Several lines of Razor keep their place.
+        "load(\"@Url.Action(\n    \"Index\",\n    \"Home\"\n)\");",
+        "const s = \"@Name \\\n  end\";",
+        "@if (ok) {\n    var s = @$\"a\nb\";\n}",
+        "@if (ok) { <text>const u = 'https://example.com';</text> }\nconst a = `b }\n`; // `",
+    ] {
+        let out = stable("Next.cshtml", &format!("<script>\n{code}\n</script>"));
+        assert!(out.starts_with("<script>\n    "), "{out}");
+        assert!(
+            same_text(&out, &format!("<script>{code}</script>")),
+            "{out}"
+        );
+    }
+    let css = ".a { background: url(\"icon@@2x.png?v=@Version\"); }";
+    assert!(
+        stable("Escape.cshtml", &format!("<style>{css}</style>"))
+            .contains("url(\"icon@@2x.png?v=@Version\");")
+    );
+    let json =
+        "<script type=\"application/json\">\n    { \"id\": @(\n        Id\n    ) }\n</script>\n";
+    stable("Json.cshtml", json);
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    let text = |s: &str| s.split_whitespace().collect::<String>();
+    text(a) == text(b)
+}
+
+#[test]
 fn inline_code_that_stays_as_written() {
     for text in [
         "<script>const a = ;</script>",
         "<script>@Name (x)</script>",
         "<script>const a=1 @Rest</script>",
-        // Razor could print `.then()`, so there is no safe place for a semicolon.
-        "<script>\nload()\n@Rest\n</script>",
+        "<style>a{width:10@*x*@px}</style>",
+        "<style>a{z-index:987650000;width:@(W)%}</style>",
+        "<p onclick=\"// a/\ngo(1)\">a</p>",
+        "<p onclick=\"go(@(a // b\n+ c))\">a</p>",
+        "<p onclick=\"go(`a;\n  b`)\">a</p>",
+        "<p once=\"a-b\">a</p>",
         "<script type=\"text/x-template\"><b>{{ a }}</b></script>",
         "<script lang=\"ts\" type=\"text/typescript\">let a:number=1</script>",
         "<script type=\"@Type\">let a=1</script>",

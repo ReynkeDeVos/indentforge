@@ -117,7 +117,11 @@ fn attempt(src: &str, opts: &Options, place: Place) -> Option<String> {
 
 /// The end of a block such as `@if (x) { … } else { … }`.
 pub fn statement(src: &str, at: usize) -> Option<usize> {
-    Finder::new(src).statement(at)
+    let finder = Finder {
+        script: true,
+        ..Finder::new(src)
+    };
+    finder.statement(at)
 }
 
 /// The end of an opening tag, from anywhere before its attributes.
@@ -129,6 +133,8 @@ struct Finder<'a> {
     src: &'a [u8],
     pieces: Vec<Piece>,
     level: usize,
+    /// `'` starts a string as in JavaScript.
+    script: bool,
 }
 
 impl<'a> Finder<'a> {
@@ -137,6 +143,7 @@ impl<'a> Finder<'a> {
             src: src.as_bytes(),
             pieces: vec![],
             level: 0,
+            script: false,
         }
     }
 
@@ -368,6 +375,15 @@ impl<'a> Finder<'a> {
         if self.src[pos] == b'\'' {
             let escaped = self.src.get(pos + 1) == Some(&b'\\');
             let from = pos + 2 + usize::from(escaped);
+            if self.script {
+                let mut end = pos + 1;
+                while let Some(&c) = self.src.get(end).filter(|&&c| c != b'\n') {
+                    end += 1 + usize::from(c == b'\\');
+                    if c == b'\'' {
+                        return Some(end);
+                    }
+                }
+            }
             let found = self.src.iter().skip(from).take(8).position(|&c| c == b'\'');
             return Some(found.map_or(pos + 1, |n| from + n + 1));
         }

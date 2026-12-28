@@ -299,6 +299,24 @@ fn protect(s: &mut [u8]) {
     }
 }
 
+/// The events of HTML elements that pages use as attributes.
+fn event(name: &str) -> bool {
+    const EVENTS: &str = " abort animationend animationiteration animationstart auxclick \
+        beforeinput beforeprint beforetoggle beforeunload blur cancel canplay canplaythrough \
+        change click close contextmenu copy cuechange cut dblclick drag dragend dragenter \
+        dragleave dragover dragstart drop durationchange emptied ended error focus focusin \
+        focusout formdata hashchange input invalid keydown keypress keyup languagechange load \
+        loadeddata loadedmetadata loadstart message mousedown mouseenter mouseleave mousemove \
+        mouseout mouseover mouseup offline online pagehide pageshow paste pause play playing \
+        pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover \
+        pointerup popstate progress ratechange reset resize scroll scrollend search seeked \
+        seeking select selectionchange selectstart stalled storage submit suspend timeupdate \
+        toggle touchcancel touchend touchmove touchstart transitionend unload volumechange \
+        waiting wheel ";
+    name.strip_prefix("on")
+        .is_some_and(|name| !name.contains(' ') && EVENTS.contains(&format!(" {name} ")))
+}
+
 /// What a script or style contains. None if that is not known or not supported.
 fn language(tag: &[String]) -> Option<Language> {
     let css = match tag[0].as_str() {
@@ -827,7 +845,10 @@ impl<'a> Formatter<'a> {
         depth: usize,
     ) -> (String, Option<Language>) {
         let mut chunks = self.attributes(range.clone(), nodes, None);
-        let code: Vec<_> = chunks[1..].iter().map(|c| self.code(c)).collect();
+        let code: Vec<_> = chunks[1..]
+            .iter()
+            .map(|chunk| self.code(&chunks[0], chunk))
+            .collect();
         for (chunk, code) in chunks[1..].iter_mut().zip(&code) {
             if let Some((name, parts)) = code {
                 *chunk = format!("{name}=\"{}\"", parts.join(" "));
@@ -875,12 +896,11 @@ impl<'a> Formatter<'a> {
     }
 
     /// The parts of `style="…"` or an event such as `onclick="…"`.
-    fn code(&self, attribute: &str) -> Option<(String, Vec<String>)> {
+    fn code(&self, tag: &str, attribute: &str) -> Option<(String, Vec<String>)> {
         let (name, value) = attribute.split_once("=\"")?;
-        let event = name.strip_prefix("on");
         let language = if name == "style" {
             Language::Css
-        } else if event.is_some_and(|s| s.len() > 1 && s.bytes().all(|c| c.is_ascii_lowercase())) {
+        } else if tag[1..].starts_with(|c: char| c.is_ascii_lowercase()) && event(name) {
             Language::Js
         } else {
             return None;
@@ -958,8 +978,9 @@ impl<'a> Formatter<'a> {
 
     /// The body of a script or style with the line breaks around it.
     fn embedded(&self, body: &str, language: Option<Language>, depth: usize) -> String {
+        let language = language.filter(|_| !self.keep);
         match language.and_then(|l| embedded::block(body, l, self.opts, depth + 1)) {
-            Some(code) if !self.keep => format!("\n{code}{}", self.line(depth)),
+            Some(code) => format!("\n{code}{}", self.line(depth)),
             _ => body.into(),
         }
     }

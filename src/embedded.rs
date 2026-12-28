@@ -18,23 +18,38 @@ pub enum Language {
 }
 
 const NAME: &str = "__e";
+/// Starts a number that stands for Razor before a `%`.
+const NUMBER: &str = "98765";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Part of an expression, a declaration or a name.
+    Value,
+    /// Lines of their own, such as an `@if` block.
+    Lines,
+    /// `@* … *@`
+    Comment,
+    /// A whole string that contains Razor.
+    Text,
+}
 
 struct Piece {
     name: String,
     text: String,
+    kind: Kind,
     /// The indentation of the line it starts on.
     indent: String,
-    /// A whole line of its own, such as an `@if` block.
-    line: bool,
+    /// Where the name starts in the masked code.
+    at: usize,
 }
 
 /// The formatted lines at this depth, or None if the code has to stay as it is.
 pub fn block(src: &str, language: Language, opts: &Options, depth: usize) -> Option<String> {
-    if src.trim().is_empty() || code_markup::taken(src, NAME) {
+    if src.trim().is_empty() || taken(src) {
         return None;
     }
     let src = src.replace("\r\n", "\n");
-    let (masked, pieces) = mask(&src, language)?;
+    let (masked, pieces) = mask(&src, language, '"')?;
     let prefix = opts.indent.repeat(depth);
     let embedded = Options {
         width: opts
@@ -64,47 +79,55 @@ pub fn block(src: &str, language: Language, opts: &Options, depth: usize) -> Opt
 
 /// `style="…"` and `onclick="…"`. Only changes whitespace. Returns the declarations or statements.
 pub fn attribute(value: &str, language: Language, opts: &Options) -> Option<Vec<String>> {
-    // An entity such as `&quot;` contains a semicolon.
-    if value.trim().is_empty() || value.contains('&') || code_markup::taken(value, NAME) {
+    // `&quot;` contains a semicolon, and a space would end `&lt`.
+    let entity = value
+        .split('&')
+        .skip(1)
+        .any(|rest| rest.starts_with(|c: char| c.is_alphanumeric() || c == '#'));
+    // The result can end up on one line.
+    let long = value.contains('\n') && ["//", "`", "\\\n"].iter().any(|s| value.contains(s));
+    if value.trim().is_empty() || entity || long || taken(value) {
         return None;
     }
-    let (mut masked, pieces) = mask(value, language)?;
-    for piece in pieces.iter().filter(|piece| piece.line) {
+    let (mut masked, pieces) = mask(value, language, '\'')?;
+    if pieces.iter().any(|piece| piece.text.contains('\n')) {
+        return None;
+    }
+    for piece in pieces.iter().filter(|piece| piece.kind == Kind::Lines) {
         masked = masked.replace(&piece.name, &format!("\n{}\n", piece.name));
     }
     let wide = Options {
         width: 1_000_000,
         ..opts.clone()
     };
-    let (head, tail) = match language {
-        Language::Css => ("a {\n", "\n}"),
-        _ => ("function a() {\n", "\n}"),
+    let head = match language {
+        Language::Css => "a {",
+        _ => "function a() {",
     };
-    let formatted = web::attribute(
-        &format!("{head}{}{tail}", masked.trim()),
-        &wide,
-        language.extension(),
-    )
-    .ok()?;
-    let mut rows: Vec<_> = formatted.trim_end().lines().collect();
-    if rows.len() < 3 || rows.remove(0) != head.trim_end() || rows.pop() != Some("}") {
-        return None;
-    }
+    let code = format!("{head}\n{}\n}}", masked.trim());
+    let formatted = web::attribute(&code, &wide, language.extension()).ok()?;
+    let restored = restore(&code, formatted.trim_end(), &pieces, language)?;
+    let rows = restored.strip_prefix(head)?.strip_suffix("\n}")?;
     let mut parts = Vec::new();
-    for row in rows {
+    for row in rows.lines().skip(1) {
         let part = row.strip_prefix(&opts.indent)?;
-        if part.starts_with([' ', '\t']) || !part.ends_with([';', '/']) {
+        if part.starts_with([' ', '\t']) {
             return None;
         }
-        parts.push(part);
+        parts.push(part.to_owned());
     }
     // The last semicolon is optional.
-    let ends = masked.trim_end().ends_with(';');
-    if !ends && let Some(last) = parts.last_mut() {
-        *last = last.strip_suffix(';').unwrap_or(last);
+    if !value.trim_end().ends_with(';')
+        && let Some(last) = parts.last_mut()
+        && last.ends_with(';')
+    {
+        last.pop();
     }
-    let joined = restore(&masked, &parts.join("\n"), &pieces, language)?;
-    crate::same_text(value, &joined).then(|| joined.lines().map(str::to_owned).collect())
+    crate::same_text(value, &parts.join(" ")).then_some(parts)
+}
+
+fn taken(src: &str) -> bool {
+    code_markup::taken(src, NAME) || code_markup::taken(src, NUMBER)
 }
 
 impl Language {
@@ -133,57 +156,61 @@ fn lines(src: &str, kept: &[usize], change: impl Fn(&str) -> String) -> String {
 }
 
 /// Replaces Razor with names.
-fn mask(src: &str, language: Language) -> Option<(String, Vec<Piece>)> {
+fn mask(src: &str, language: Language, quote: char) -> Option<(String, Vec<Piece>)> {
     let bytes = src.as_bytes();
+    let css = language == Language::Css;
     let mut pieces: Vec<Piece> = Vec::new();
     let mut out = String::with_capacity(src.len());
+    let mut in_string = false;
     let mut pos = 0;
     while let Some(at) = src[pos..].find('@').map(|n| pos + n) {
-        out.push_str(&src[pos..at]);
-        if language == Language::Css && bytes.get(at + 1) == Some(&b'@') {
+        let code = &src[pos..at];
+        let quotes = code.matches('"').count() - code.matches("\\\"").count();
+        in_string ^= quotes % 2 == 1;
+        out.push_str(code);
+        if css && bytes.get(at + 1) == Some(&b'@') {
             // Razor escapes at-rules such as `@@media`.
             out.push('@');
             pos = at + 2;
             continue;
         }
-        let (mut end, kind) = razor(src, at)?;
-        let before = out.trim_end();
-        let starts =
-            before.is_empty() || before.ends_with(['{', '}', ';']) || before.ends_with("*/");
-        let rest = &src[end..];
-        let after = rest.strip_prefix(';').unwrap_or(rest);
-        let after = after.trim_start_matches([' ', '\t']);
-        let alone = starts && (after.is_empty() || after.starts_with(['\n', '}']));
-        let line =
-            kind == Kind::Block || kind == Kind::Value && alone && language != Language::Json;
-        if line && rest.starts_with(';') {
+        let (mut end, mut kind) = razor(src, at)?;
+        if css && kind == Kind::Value {
+            // `@Extra;` between declarations.
+            let before = out.trim_end();
+            let starts =
+                before.is_empty() || before.ends_with(['{', '}', ';']) || before.ends_with("*/");
+            let rest = &src[end..];
+            let after = rest.trim_start_matches([' ', '\t']);
+            if starts
+                && (after.is_empty() || rest.starts_with([';', '}']) || after.starts_with('\n'))
+            {
+                kind = Kind::Lines;
+            }
+        }
+        if kind == Kind::Lines && src[end..].starts_with(';') {
             end += 1;
         }
         let text = &src[at..end];
-        let indent = indentation(src, at).to_owned();
         let id = format!("{NAME}{}_", pieces.len());
-        // As wide as the original, so that lines break in the right place.
-        let pad = |name: String| {
-            let width = text.lines().next().unwrap_or_default().chars().count();
-            let missing = width.saturating_sub(name.len());
-            name + &"_".repeat(missing)
-        };
-        let name = if line || kind == Kind::Comment {
+        let width = text.lines().next().unwrap_or_default().chars().count();
+        let name = if kind != Kind::Value {
             format!("/*{id}*/")
-        } else if language == Language::Json && !in_string(&out) {
-            format!("\"{}\"", pad(id))
-        } else if language == Language::Css && src[end..].starts_with('%') {
-            format!("98765{:04}", pieces.len())
+        } else if language == Language::Json && !in_string {
+            format!("\"{}\"", wide(id, width))
+        } else if css && src[end..].starts_with('%') {
+            format!("{NUMBER}{:04}", pieces.len())
         } else {
-            pad(id)
+            wide(id, width)
         };
-        out.push_str(&name);
         pieces.push(Piece {
-            name,
+            at: out.len(),
             text: text.into(),
-            indent,
-            line,
+            kind,
+            indent: indentation(src, at).to_owned(),
+            name,
         });
+        out.push_str(&pieces[pieces.len() - 1].name);
         pos = end;
     }
     out.push_str(&src[pos..]);
@@ -191,41 +218,63 @@ fn mask(src: &str, language: Language) -> Option<(String, Vec<Piece>)> {
         return Some((out, pieces));
     }
     // Razor can print a quote into a string, so the string keeps the quotes it has.
-    let mut last = 0;
+    let count = pieces.len();
     let mut masked = String::with_capacity(out.len());
-    for span in strings(&out, language)?.0 {
-        let text = &out[span.clone()];
-        if !pieces.iter().any(|piece| text.contains(&piece.name)) {
+    let mut result: Vec<Piece> = Vec::with_capacity(count);
+    let mut rest = pieces.into_iter().peekable();
+    let mut last = 0;
+    for span in scan(&out, language)?.strings {
+        while let Some(mut piece) = rest.next_if(|piece| piece.at < span.start) {
+            piece.at = masked.len() + piece.at - last;
+            result.push(piece);
+        }
+        if rest.peek().is_none_or(|piece| piece.at >= span.end)
+            || rest.peek().is_some_and(|piece| piece.at == span.start)
+        {
             continue;
         }
-        let mut original = text.to_owned();
-        for piece in &pieces {
-            original = original.replacen(&piece.name, &piece.text, 1);
+        let mut text = String::new();
+        let mut pos = span.start;
+        let add = |code: &str, text: &mut String| {
+            if css {
+                text.push_str(&code.replace('@', "@@"));
+            } else {
+                text.push_str(code);
+            }
+        };
+        while let Some(piece) = rest.next_if(|piece| piece.at < span.end) {
+            add(&out[pos..piece.at], &mut text);
+            text.push_str(&piece.text);
+            pos = piece.at + piece.name.len();
         }
-        let mut name = format!("\"{NAME}{}_", pieces.len());
-        name.push_str(&"_".repeat(original.chars().count().saturating_sub(name.len() + 1)));
-        name.push('"');
+        add(&out[pos..span.end], &mut text);
         masked.push_str(&out[last..span.start]);
-        masked.push_str(&name);
         last = span.end;
-        pieces.push(Piece {
-            name,
-            text: original,
+        let name = wide(
+            format!("{NAME}{}_", count + result.len()),
+            text.chars().count() - 2,
+        );
+        result.push(Piece {
+            at: masked.len(),
+            name: format!("{quote}{name}{quote}"),
+            text,
+            kind: Kind::Text,
             indent: String::new(),
-            line: false,
         });
+        masked.push_str(&result[result.len() - 1].name);
+    }
+    for mut piece in rest {
+        piece.at = masked.len() + piece.at - last;
+        result.push(piece);
     }
     masked.push_str(&out[last..]);
-    pieces.retain(|piece| masked.contains(&piece.name));
-    pieces.sort_by_key(|piece| masked.find(&piece.name));
-    Some((masked, pieces))
+    Some((masked, result))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Value,
-    Block,
-    Comment,
+/// Makes the name as wide as the original, so that lines break in the right place.
+fn wide(name: String, width: usize) -> String {
+    let missing = width.saturating_sub(name.len());
+    name + &"_".repeat(missing)
 }
 
 /// The end of the Razor code that starts with this `@`.
@@ -245,7 +294,7 @@ fn razor(src: &str, at: usize) -> Option<(usize, Kind)> {
     match bytes.get(at + 1)? {
         b'@' => return Some((at + 2, Kind::Value)),
         b'*' => return Some((at + 2 + src[at + 2..].find("*@")? + 2, Kind::Comment)),
-        b'{' => return Some((razor::balanced(bytes, at + 1, b'}')?, Kind::Block)),
+        b'{' => return Some((razor::balanced(bytes, at + 1, b'}')?, Kind::Lines)),
         b'(' => return Some((razor::balanced(bytes, at + 1, b')')?, Kind::Value)),
         _ if !letter(at + 1) => return None,
         // An address such as `me@example.com` is text.
@@ -257,7 +306,7 @@ fn razor(src: &str, at: usize) -> Option<(usize, Kind)> {
     let mut end = word(at + 1);
     match &src[at + 1..end] {
         "if" | "for" | "foreach" | "while" | "switch" => {
-            return Some((code_markup::statement(src, at)?, Kind::Block));
+            return Some((code_markup::statement(src, at)?, Kind::Lines));
         }
         "await" => {
             let start = end + 1;
@@ -282,74 +331,58 @@ fn razor(src: &str, at: usize) -> Option<(usize, Kind)> {
     }
 }
 
-fn in_string(json: &str) -> bool {
-    let mut inside = false;
-    let mut chars = json.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => drop(chars.next()),
-            '"' => inside = !inside,
-            _ => {}
-        }
-    }
-    inside
-}
-
 type Spans = Vec<Range<usize>>;
 
-/// All strings, and the strings and templates that go over several lines.
-fn strings(src: &str, language: Language) -> Option<(Spans, Spans)> {
-    let mut found = Strings::default();
+#[derive(Default)]
+struct Scan {
+    strings: Spans,
+    templates: Spans,
+    comments: Spans,
+}
+
+fn scan(src: &str, language: Language) -> Option<Scan> {
+    let mut found = Scan::default();
     if language == Language::Js {
         let allocator = Allocator::default();
-        let parsed = Parser::new(&allocator, src, SourceType::mjs()).parse();
-        let script;
-        let program = if parsed.diagnostics.is_empty() {
-            &parsed.program
-        } else {
-            script = Parser::new(&allocator, src, SourceType::cjs()).parse();
-            if !script.diagnostics.is_empty() {
-                return None;
-            }
-            &script.program
-        };
-        found.visit_program(program);
-    } else {
-        let bytes = src.as_bytes();
-        let mut pos = 0;
-        while pos < bytes.len() {
-            let start = pos;
-            if bytes[pos..].starts_with(b"/*") {
-                pos += 2 + src[pos + 2..].find("*/")? + 2;
-                continue;
-            }
-            pos += 1;
-            if !matches!(bytes[start], b'"' | b'\'') {
-                continue;
-            }
-            while *bytes.get(pos)? != bytes[start] {
-                pos += 1 + usize::from(bytes[pos] == b'\\');
-            }
-            pos += 1;
-            found.all.push(start..pos);
-        }
+        let kinds = [SourceType::mjs(), SourceType::cjs()];
+        let parsed = kinds
+            .into_iter()
+            .map(|kind| Parser::new(&allocator, src, kind).parse())
+            .find(|parsed| parsed.diagnostics.is_empty())?;
+        found.visit_program(&parsed.program);
+        let comments = parsed.program.comments.iter();
+        found.comments = comments
+            .map(|c| c.span.start as usize..c.span.end as usize)
+            .collect();
+        found.strings.sort_by_key(|span| span.start);
+        return Some(found);
     }
-    let mut long = found.templates;
-    long.extend(found.all.iter().cloned());
-    long.retain(|span| src[span.clone()].contains('\n'));
-    found.all.sort_by_key(|span| span.start);
-    Some((found.all, long))
+    let bytes = src.as_bytes();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        let start = pos;
+        if bytes[pos..].starts_with(b"/*") {
+            pos += 2 + src[pos + 2..].find("*/")? + 2;
+            found.comments.push(start..pos);
+            continue;
+        }
+        pos += 1;
+        if !matches!(bytes[start], b'"' | b'\'') {
+            continue;
+        }
+        while *bytes.get(pos)? != bytes[start] {
+            pos += 1 + usize::from(bytes[pos] == b'\\');
+        }
+        pos += 1;
+        found.strings.push(start..pos);
+    }
+    Some(found)
 }
 
-#[derive(Default)]
-struct Strings {
-    all: Spans,
-    templates: Spans,
-}
-
-impl<'a> Visit<'a> for Strings {
+impl<'a> Visit<'a> for Scan {
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
-        self.all.push(it.span.start as usize..it.span.end as usize);
+        self.strings
+            .push(it.span.start as usize..it.span.end as usize);
     }
 
     fn visit_template_element(&mut self, it: &TemplateElement<'a>) {
@@ -358,15 +391,47 @@ impl<'a> Visit<'a> for Strings {
     }
 }
 
+impl Scan {
+    /// The last character of the code before this position.
+    fn before(&self, src: &str, mut at: usize) -> Option<usize> {
+        loop {
+            at = src[..at].trim_end().len();
+            match self.comments.binary_search_by_key(&at, |span| span.end) {
+                Ok(i) => at = self.comments[i].start,
+                Err(_) => return Some(at - src[..at].chars().next_back()?.len_utf8()),
+            }
+        }
+    }
+
+    /// The first character of the code from this position.
+    fn after(&self, src: &str, mut at: usize) -> Option<usize> {
+        loop {
+            at = src.len() - src[at..].trim_start().len();
+            match self.comments.binary_search_by_key(&at, |span| span.start) {
+                Ok(i) => at = self.comments[i].end,
+                Err(_) => return (at < src.len()).then_some(at),
+            }
+        }
+    }
+
+    fn in_comment(&self, at: usize) -> bool {
+        let next = self.comments.partition_point(|span| span.end <= at);
+        self.comments.get(next).is_some_and(|span| span.start < at)
+    }
+}
+
 /// Lines that start inside a literal. Their indentation is part of its value.
 fn literal_lines(src: &str, language: Language) -> Option<Vec<usize>> {
     if language == Language::Json || !src.contains('`') && !src.contains("\\\n") {
         return Some(vec![]);
     }
+    let found = scan(src, language)?;
     let mut kept = Vec::new();
-    for span in strings(src, language)?.1 {
-        let first = src[..span.start].matches('\n').count();
-        kept.extend((1..=src[span].matches('\n').count()).map(|n| first + n));
+    for span in found.strings.into_iter().chain(found.templates) {
+        if src[span.clone()].contains('\n') {
+            let first = src[..span.start].matches('\n').count();
+            kept.extend((1..=src[span].matches('\n').count()).map(|n| first + n));
+        }
     }
     kept.sort_unstable();
     Some(kept)
@@ -375,71 +440,132 @@ fn literal_lines(src: &str, language: Language) -> Option<Vec<usize>> {
 /// The spaces and tabs before the first character of this line, up to `at`.
 fn indentation(src: &str, at: usize) -> &str {
     let line = &src[src[..at].rfind('\n').map_or(0, |i| i + 1)..at];
-    &line[..line.len() - line.trim_start().len()]
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
+/// Puts the original text back. None if the code next to it changed in a way that could matter.
 fn restore(before: &str, after: &str, pieces: &[Piece], language: Language) -> Option<String> {
-    let escaped = language == Language::Css && before.contains('@');
-    if escaped && before.matches('@').count() != after.matches('@').count() {
+    let css = language == Language::Css;
+    if css && before.matches('@').count() != after.matches('@').count() {
         return None;
     }
-    let text = |s: &str| {
-        if escaped {
-            s.replace('@', "@@")
+    let mut spans = Vec::with_capacity(pieces.len());
+    let (mut from, mut to) = (0, 0);
+    for piece in pieces {
+        let old = from + before[from..].find(&piece.name)?;
+        let new = to + after[to..].find(&piece.name)?;
+        (from, to) = (old + piece.name.len(), new + piece.name.len());
+        spans.push((old..from, new..to));
+    }
+    let mut added = Vec::new();
+    if !pieces.is_empty() {
+        let (a, b) = (scan(before, language)?, scan(after, language)?);
+        for (piece, (old, new)) in pieces.iter().zip(&spans) {
+            let glued = |src: &str, span: &Range<usize>| {
+                let word = |c: char| c.is_alphanumeric() || "-_.%#".contains(c);
+                (
+                    src[..span.start].ends_with(word),
+                    src[span.end..].starts_with(word),
+                )
+            };
+            match piece.kind {
+                Kind::Text => continue,
+                // Razor removes it, so `10@* note *@px` is one word.
+                Kind::Comment if glued(before, old) != glued(after, new) => return None,
+                Kind::Comment => continue,
+                Kind::Value if a.in_comment(old.start) => continue,
+                Kind::Value => {
+                    // Without the space, Razor would read `@name (x)` as a call.
+                    let joins = |src: &str, at: usize| {
+                        src[at..].starts_with(|c: char| c.is_alphanumeric() || "_.([?!".contains(c))
+                    };
+                    if joins(after, new.end) && !joins(before, old.end) {
+                        return None;
+                    }
+                }
+                Kind::Lines => {
+                    let start = after[..new.start].rfind('\n').map_or(0, |i| i + 1);
+                    let rest = after[new.end..].lines().next().unwrap_or_default();
+                    if !after[start..new.start].trim().is_empty() || !rest.trim().is_empty() {
+                        return None;
+                    }
+                }
+            }
+            let char_at = |src: &str, at: Option<usize>| {
+                let c = at.and_then(|at| src[at..].chars().next());
+                if c == Some('\'') { Some('"') } else { c }
+            };
+            // Razor can print anything, also the end of the code before it or the start of the
+            // code after it. So a new semicolon or comma next to it goes away again.
+            let old_before = a.before(before, old.start);
+            let previous = char_at(before, old_before);
+            let at = b.before(after, new.start);
+            if char_at(after, at) != previous {
+                let at = at.filter(|&at| after[at..].starts_with([';', ',']))?;
+                if char_at(after, b.before(after, at)) != previous {
+                    return None;
+                }
+                added.push(at);
+            }
+            let next = char_at(before, a.after(before, old.end));
+            let at = b.after(after, new.end);
+            if char_at(after, at) != next {
+                let at = at.filter(|&at| after[at..].starts_with([';', ',']))?;
+                if char_at(after, b.after(after, at + 1)) != next {
+                    return None;
+                }
+                // Here it can only be a value, as in `a = @b` or `{ a: @b }`.
+                let value = piece.kind == Kind::Value
+                    && if after[at..].starts_with(',') {
+                        previous == Some(':')
+                    } else {
+                        css || previous.is_some_and(|c| "=+-*/%&|<>?!~^".contains(c))
+                            || old_before.is_some_and(|i| before[..=i].ends_with("return"))
+                    };
+                if !value {
+                    added.push(at);
+                }
+            }
+        }
+        added.sort_unstable();
+        added.dedup();
+    }
+    let mut added = added.into_iter().peekable();
+    let mut out = String::with_capacity(after.len());
+    let mut code = |out: &mut String, range: Range<usize>| {
+        let mut pos = range.start;
+        while let Some(at) = added.next_if(|&at| at < range.end) {
+            out.push_str(&after[pos..at]);
+            pos = at + 1;
+        }
+        let text = &after[pos..range.end];
+        if css {
+            out.push_str(&text.replace('@', "@@"));
         } else {
-            s.to_owned()
+            out.push_str(text);
         }
     };
-    let mut out = String::with_capacity(after.len());
     let mut pos = 0;
-    for piece in pieces {
-        let old = before.find(&piece.name)?;
-        let new = pos + after[pos..].find(&piece.name)?;
-        let old_end = old + piece.name.len();
-        let new_end = new + piece.name.len();
-        out.push_str(&text(&after[pos..new]));
-        pos = new_end;
-        if piece.line {
-            let start = after[..new].rfind('\n').map_or(0, |i| i + 1);
-            let rest = after[new_end..].lines().next().unwrap_or_default();
-            if !after[start..new].trim().is_empty() || !rest.trim().is_empty() {
-                return None;
-            }
-        } else if !piece.name.starts_with("/*") {
-            let next = |src: &str, at: usize| src[at..].trim_start().chars().next();
-            let previous = |src: &str, at: usize| src[..at].trim_end().chars().next_back();
-            let (a, b) = (next(before, old_end), next(after, new_end));
-            let statement = matches!(previous(after, new), None | Some('{' | '}' | ';'));
-            let added = matches!(b, Some(',')) || matches!(b, Some(';')) && !statement;
-            // Without the space, Razor would read `@name (x)` as a call.
-            let joins = |src: &str, at: usize| {
-                src[at..].starts_with(|c: char| c.is_alphanumeric() || "_.([?!".contains(c))
-            };
-            if previous(before, old) != previous(after, new)
-                || a != b && !added
-                || joins(after, new_end) && !joins(before, old_end)
-            {
-                return None;
-            }
-        }
-        // Lines after the first move with it.
-        let to = indentation(after, new);
-        let movable = !["`", "\"\"\"", "@\""]
-            .iter()
-            .any(|s| piece.text.contains(s));
+    for (piece, (_, new)) in pieces.iter().zip(&spans) {
+        code(&mut out, pos..new.start);
+        pos = new.end;
+        // Lines after the first move with it, unless they can be part of a string.
+        let indent = indentation(after, new.start);
+        let fixed = ["`", "\"\"\"", "@\"", "@$\"", "\\\n"];
+        let movable = piece.kind != Kind::Text && !fixed.iter().any(|s| piece.text.contains(s));
         for (i, line) in piece.text.split('\n').enumerate() {
             if i > 0 {
                 out.push('\n');
             }
             match line.strip_prefix(piece.indent.as_str()) {
                 Some(rest) if i > 0 && movable && !line.trim().is_empty() => {
-                    out.push_str(to);
+                    out.push_str(indent);
                     out.push_str(rest);
                 }
                 _ => out.push_str(line),
             }
         }
     }
-    out.push_str(&text(&after[pos..]));
+    code(&mut out, pos..after.len());
     Some(out)
 }
