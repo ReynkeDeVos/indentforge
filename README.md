@@ -287,6 +287,18 @@ No config file is required. To start from a [preset](REFERENCE.md#presets-and-so
 
 These timings use RazorForge 0.1.4 and fresh processes on the same sources. Roslyn found no whitespace changes. ReSharper loaded a solution. These numbers include startup and say little about an already running Rider session.
 
+**Repeat runs with a cache** · CSharpier and ReSharper have caches too, so each tool gets to use its own. Here each tool runs its format command again on 682 files it has already formatted, and nothing has changed since.
+
+| Command | Without cache | With its own cache |
+| --- | ---: | ---: |
+| RazorForge 0.2.0, `--cache` | 170 ms | **11 ms** |
+| CSharpier 1.4.3, on by default | 1.56 s | 262 ms |
+| dotnet format whitespace, folder mode | 4.63 s | no cache |
+| dotnet format whitespace, project mode | 5.37 s | no cache |
+| ReSharper CleanupCode 2026.3.2, always on | 45.7 s | 41.7 s |
+
+RazorForge only uses a cache when you pass `--cache`. [When that is worth it](REFERENCE.md#cache) · [How we measured](benchmarks/README.md#how-much-does-a-cache-help).
+
 **Coverage** · We ran 0.1.5 twice on 29,215 files from MudBlazor, Orchard Core and ASP.NET Core. Only [two intentionally broken test files](benchmarks/remaining.md) raised errors. The second pass produced no further edits. [Test results and benchmark method](benchmarks/README.md).
 
 [All commands](REFERENCE.md#cli) · [Formatting defaults](REFERENCE.md#formatting) · [Known limits](REFERENCE.md#limits) · [Development](REFERENCE.md#development)

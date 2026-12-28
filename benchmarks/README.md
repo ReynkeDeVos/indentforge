@@ -27,7 +27,7 @@ We also expanded the 16 template inputs before and after formatting using `dotne
 
 ## How long does a fresh CLI call take?
 
-The timings below are from **0.1.4**. We reran the compatibility tests above for 0.1.5.
+The timings below are from **0.1.4**, except for the cache test, which uses **0.2.0**. We reran the compatibility tests above for 0.1.5.
 
 ![Median and range of CLI timings on MudBlazor](../docs/benchmarks.png)
 
@@ -45,7 +45,28 @@ All tools received copies of the same 682 C# sources from `src/MudBlazor` with n
 
 [Project samples](project.json) · [Commands and checks](time_project.py)
 
-Roslyn’s whitespace rules left the original sources unchanged. The diagnostic summary confirmed the workspace size. A separate control run corrected a deliberately misformatted file. ReSharper used the built-in Reformat Code profile with building disabled. CSharpier ran without caching or its MSBuild check. The tools do different work. This measures a fresh CLI invocation with warm filesystem caches, excluding project creation and input copying. We did not measure the Rider IDE, editor plugins or persistent servers.
+Roslyn’s whitespace rules left the original sources unchanged. The diagnostic summary confirmed the workspace size. A separate control run corrected a deliberately misformatted file. ReSharper used the built-in Reformat Code profile with building disabled. CSharpier ran without caching or its MSBuild check. ReSharper kept its default caches between runs. The tools do different work. This measures a fresh CLI invocation with warm filesystem caches, excluding project creation and input copying. We did not measure the Rider IDE, editor plugins or persistent servers.
+
+### How much does a cache help?
+
+This test uses **RazorForge 0.2.0** and the same 682 C# sources. Each tool got its own project, which it formatted until another pass changed nothing. We then timed `format` on those unchanged files, so these numbers do not compare with the table above, where files had to be rewritten. One warm-up, five runs, alternating order, on a desktop that was not idle. RazorForge, CSharpier and Microsoft ran as one group, ReSharper as another.
+
+| Command | Without cache | Range | With its own cache | Range |
+| --- | ---: | ---: | ---: | ---: |
+| RazorForge 0.2.0 | 170 ms | 151–254 ms | 11 ms | 10–14 ms |
+| CSharpier 1.4.3 | 1,558 ms | 1,550–2,114 ms | 262 ms | 255–362 ms |
+| dotnet format whitespace · folder | 4,628 ms | 3,474–5,199 ms | none | |
+| dotnet format whitespace · project | 5,372 ms | 4,610–6,219 ms | none | |
+| JetBrains ReSharper CleanupCode 2026.3.2 | 45,654 ms | 44,153–53,406 ms | 41,670 ms | 40,435–47,670 ms |
+
+- **RazorForge** needs `--cache FILE`. Without it, every run does the full work.
+- **CSharpier** caches by default for `format`. `--no-cache` turns that off. Its `check` command needs `--use-cache`.
+- **ReSharper** always writes caches. We emptied its data folder before each run for the first column and kept it for the second. The cached run was faster in all five rounds.
+- **dotnet format** 10.0.405 and **RazorFmt** 0.7.0 have no cache option. RazorFmt handles only Razor files, so it is not in this table.
+
+RazorForge and CSharpier both still read and hash every file. This is the best case for a cache. Every changed file costs its normal formatting time again. Two earlier runs of the first group gave medians within 11% of these for RazorForge and CSharpier and within 22% for dotnet format.
+
+[Cache samples](cache.json) · [Timing script](time_cache.py)
 
 ### Razor and single-buffer tests
 
@@ -78,4 +99,6 @@ dotnet run --project "$RF/benchmarks/validate" -c Release -- MudBlazor OrchardCo
 python3 "$RF/benchmarks/time_project.py" MudBlazor dotnet jetbrains csharpier > project-tools.json
 python3 "$RF/benchmarks/time_project.py" MudBlazor razorforge dotnet-folder > project-other.json
 python3 "$RF/benchmarks/time_cli.py" MudBlazor > times.json
+python3 "$RF/benchmarks/time_cache.py" MudBlazor razorforge csharpier dotnet dotnet-folder > cache-fast.json
+python3 "$RF/benchmarks/time_cache.py" MudBlazor jetbrains > cache-jetbrains.json
 ```
