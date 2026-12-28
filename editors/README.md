@@ -87,7 +87,7 @@ The plugin needs a 2026.3 IDE or newer and contains the formatter for Windows, m
 - **Format on save:** turn on **Settings → Tools → Actions on Save → Format with RazorForge**. The setting applies to the current project.
 - **Format now:** **Tools → Format with RazorForge**. In IntelliJ IDEA, **Reformat Code** uses RazorForge too.
 
-Turn off **Reformat and Cleanup Code** in the same list, otherwise both change the file.
+Turn off **Reformat and Cleanup Code** (Rider) or **Reformat code** (IntelliJ IDEA) in the same list, otherwise both change the file.
 
 To build the plugin, use JDK 25 and an installed IDE. `BINARIES` is a folder such as `target/bin` from the VS Code section.
 

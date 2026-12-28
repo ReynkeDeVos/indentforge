@@ -15,6 +15,8 @@ cp ../../docs/icon.svg "$tmp/META-INF/pluginIcon.svg"
 javac --release 21 -proc:none -cp "$ide/lib/*:$ide/lib/modules/*" -d "$tmp/classes" ./*.java
 jar cf "$tmp/RazorForge/lib/razorforge.jar" -C "$tmp" META-INF -C "$tmp/classes" .
 cp -r "$bin" "$tmp/RazorForge/bin"
+# Files that went through GitHub's artifact storage have lost their permissions.
+find "$tmp/RazorForge/bin" -name razorforge -exec chmod 755 {} +
 cp ../../LICENSE "$tmp/RazorForge/"
 if [ -f "$bin/../razorforge-NOTICES.txt" ]; then cp "$bin/../razorforge-NOTICES.txt" "$tmp/RazorForge/"; fi
 file=$out/razorforge-jetbrains-$version.zip

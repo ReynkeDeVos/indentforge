@@ -12,6 +12,7 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Computable;
+import com.intellij.openapi.util.Key;
 import com.intellij.openapi.wm.StatusBar;
 import java.io.IOException;
 import java.util.Collection;
@@ -33,14 +34,17 @@ public final class FormatOnSave extends DocumentUpdatingActionOnSave {
     public Object updateDocument(Project project, Document document, Continuation<? super Unit> continuation) {
         var file = FileDocumentManager.getInstance().getFile(document);
         if (!Formatter.supports(file)) return Unit.INSTANCE;
-        var stamp = document.getModificationStamp();
-        var input = ApplicationManager.getApplication().runReadAction((Computable<String>) document::getText);
+        record Snapshot(String text, long stamp) {}
+        var snapshot = ApplicationManager.getApplication().runReadAction((Computable<Snapshot>) () ->
+            new Snapshot(document.getText(), document.getModificationStamp()));
+        var input = snapshot.text();
         try {
             var text = Formatter.format(file.toNioPath().toString(), input, process -> {});
             if (text.equals(input)) return Unit.INSTANCE;
             ApplicationManager.getApplication().invokeAndWait(() -> {
                 // Keep what somebody typed in the meantime. The next save formats it.
-                if (project.isDisposed() || document.getModificationStamp() != stamp || !document.isWritable()) return;
+                if (project.isDisposed() || document.getModificationStamp() != snapshot.stamp()
+                    || !document.isWritable()) return;
                 WriteCommandAction.runWriteCommandAction(project, "Format with RazorForge", null, () ->
                     document.setText(text));
             });
@@ -53,15 +57,21 @@ public final class FormatOnSave extends DocumentUpdatingActionOnSave {
 
     /** The checkbox under Settings | Tools | Actions on Save. */
     public static final class Setting extends ActionOnSaveInfoProvider {
+        // The dialog makes new infos whenever its page opens again, so the context keeps the open change.
+        private static final Key<Boolean> CHANGE = Key.create(KEY);
+
         protected Collection<? extends ActionOnSaveInfo> getActionOnSaveInfos(ActionOnSaveContext context) {
             return List.of(new ActionOnSaveInfo(context) {
-                private boolean selected = enabled(getProject());
-
                 public String getActionOnSaveName() { return "Format with RazorForge"; }
-                public boolean isActionOnSaveEnabled() { return selected; }
-                public void setActionOnSaveEnabled(boolean value) { selected = value; }
-                protected boolean isModified() { return selected != enabled(getProject()); }
-                protected void apply() { PropertiesComponent.getInstance(getProject()).setValue(KEY, selected); }
+                public boolean isActionOnSaveEnabled() {
+                    var change = getContext().getUserData(CHANGE);
+                    return change == null ? enabled(getProject()) : change;
+                }
+                public void setActionOnSaveEnabled(boolean value) { getContext().putUserData(CHANGE, value); }
+                protected boolean isModified() { return isActionOnSaveEnabled() != enabled(getProject()); }
+                protected void apply() {
+                    PropertiesComponent.getInstance(getProject()).setValue(KEY, isActionOnSaveEnabled());
+                }
             });
         }
 

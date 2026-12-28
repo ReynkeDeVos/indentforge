@@ -39,6 +39,8 @@ async function build(platform, target, source) {
     fs.copyFileSync(path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
     fs.copyFileSync(path.join(root, "docs/icon.png"), path.join(stage, "icon.png"));
     fs.cpSync(path.join(binaries, source), path.join(stage, "bin"), { recursive: true });
+    // Files that went through GitHub's artifact storage have lost their permissions.
+    if (!source.startsWith("windows")) fs.chmodSync(path.join(stage, "bin/razorforge"), 0o755);
     const notices = path.join(binaries, "../razorforge-NOTICES.txt");
     if (fs.existsSync(notices)) fs.copyFileSync(notices, path.join(stage, "bin/razorforge-NOTICES.txt"));
     const file = path.join(output, `razorforge-${version}-${platform}.vsix`);
@@ -55,11 +57,12 @@ async function build(platform, target, source) {
 
 const jobs = Object.entries(targets).filter(([, [, source]]) => fs.existsSync(path.join(binaries, source)));
 (async () => {
+  if (!jobs.length) throw new Error("No binaries in " + binaries);
   // The first one downloads vsce, the others reuse it.
   const [first, ...rest] = jobs;
   await build(first[0], ...first[1]);
   await Promise.all(rest.map(([platform, [target, source]]) => build(platform, target, source)));
 })().catch((error) => {
-  console.error(error.stderr || error);
+  console.error(error.stderr || error.message);
   process.exitCode = 1;
 });

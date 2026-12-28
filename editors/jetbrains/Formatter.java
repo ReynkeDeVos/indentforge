@@ -6,10 +6,12 @@ import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.openapi.application.PathManager;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.system.CpuArch;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -42,15 +44,28 @@ final class Formatter {
         );
         try {
             started.accept(process);
-            try (var stdin = process.getProcessInput()) {
-                stdin.write(input.getBytes(UTF_8));
-            }
+            // Writing while the output is read keeps large files from filling a pipe.
+            var write = CompletableFuture.supplyAsync(() -> {
+                try (var stdin = process.getProcessInput()) {
+                    stdin.write(input.getBytes(UTF_8));
+                    return null;
+                } catch (IOException e) {
+                    return e;
+                }
+            }, AppExecutorUtil.getAppExecutorService());
             var result = process.runProcess(15000);
             if (result.isTimeout()) throw new IOException("Formatting timed out");
-            if (result.getExitCode() != 0) throw new IOException(result.getStderr().strip());
-            var text = result.getStdout().replace("\r\n", "\n");
+            if (result.getExitCode() != 0) {
+                var message = result.getStderr().strip();
+                throw new IOException(message.isEmpty() ? "Exit code " + result.getExitCode() : message);
+            }
+            var failure = write.join();
+            if (failure != null) throw failure;
+            // Documents hold neither a byte order mark nor other line endings.
+            var text = result.getStdout().replace("\r\n", "\n").replace('\r', '\n');
+            if (text.startsWith("\uFEFF")) text = text.substring(1);
             if (!input.isBlank() && text.isBlank()) throw new IOException("Empty output");
-            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+            return text;
         } finally {
             if (!process.isProcessTerminated()) process.destroyProcess();
         }

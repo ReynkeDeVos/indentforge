@@ -1,3 +1,5 @@
 /target
 /benchmarks/validate/bin
 /benchmarks/validate/obj
+/editors/visualstudio/bin
+/editors/visualstudio/obj

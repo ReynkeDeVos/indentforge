@@ -13,6 +13,8 @@ function format(executable, filename, input, signal) {
       maxBuffer: 32 * 1024 * 1024,
     }, (error, stdout, stderr) => {
       if (error) return reject(new Error(stderr.trim() || error.message));
+      // The editor keeps the byte order mark of a file itself.
+      stdout = stdout.replace(/^\uFEFF/, "");
       if (input.trim() && !stdout.trim())
         return reject(new Error("Formatter returned empty output"));
       resolve(stdout);

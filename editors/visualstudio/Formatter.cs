@@ -63,22 +63,41 @@ internal static class Formatter
         var error = Task.Run(() => process.StandardError.ReadToEnd());
         var input = Task.Run(() =>
         {
-            var bytes = Utf8.GetBytes(text);
-            using var stdin = process.StandardInput.BaseStream;
-            stdin.Write(bytes, 0, bytes.Length);
+            try
+            {
+                var bytes = Utf8.GetBytes(text);
+                using var stdin = process.StandardInput.BaseStream;
+                stdin.Write(bytes, 0, bytes.Length);
+                return null;
+            }
+            catch (IOException e)
+            {
+                return e;
+            }
         });
-        if (!process.WaitForExit(TimeoutMilliseconds))
+        var finished = process.WaitForExit(TimeoutMilliseconds);
+        if (!finished)
         {
-            process.Kill();
-            throw new InvalidOperationException("Formatting timed out");
+            try
+            {
+                process.Kill();
+            }
+            catch (InvalidOperationException)
+            {
+                // It ended just now.
+            }
         }
-#pragma warning disable VSTHRD002 // The process has exited, so its pipes are closed.
-        var result = output.GetAwaiter().GetResult();
-        var message = error.GetAwaiter().GetResult().Trim();
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException(message);
-        input.GetAwaiter().GetResult();
+#pragma warning disable VSTHRD002 // The process is gone, so its pipes close right away.
+        if (!Task.WaitAll([output, error, input], 1000) || !finished)
+            throw new InvalidOperationException("Formatting timed out");
+        var result = output.Result;
+        var message = error.Result.Trim();
+        var failure = input.Result;
 #pragma warning restore VSTHRD002
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException(message.Length > 0 ? message : $"Exit code {process.ExitCode}");
+        if (failure != null)
+            throw failure;
         if (result.Trim().Length == 0 && text.Trim().Length != 0)
             throw new InvalidOperationException("Empty output");
         return result;

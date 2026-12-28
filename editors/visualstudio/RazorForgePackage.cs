@@ -1,7 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.ComponentModel.Design;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.VisualStudio;
@@ -17,6 +16,7 @@ using Task = System.Threading.Tasks.Task;
 namespace RazorForge;
 
 /// <summary>Tools | Options | RazorForge.</summary>
+[Guid("1f0774d5-1d95-49c7-9dfd-1a9c47a85ade")] // Otherwise it changes with every version.
 public sealed class Options : DialogPage
 {
     [Category("Formatting")]
@@ -56,8 +56,15 @@ public sealed class RazorForgePackage : AsyncPackage, IVsRunningDocTableEvents3
             (_, _) =>
             {
                 ThreadHelper.ThrowIfNotOnUIThread();
-                if (ActiveDocument() is var (path, buffer) && buffer != null)
-                    Format(path, buffer);
+                try
+                {
+                    if (ActiveDocument() is var (path, buffer) && buffer != null)
+                        Format(path, buffer);
+                }
+                catch (Exception e) when (!ErrorHandler.IsCriticalException(e))
+                {
+                    Report(e);
+                }
             },
             new CommandID(Commands, FormatCommand)
         );
@@ -83,13 +90,20 @@ public sealed class RazorForgePackage : AsyncPackage, IVsRunningDocTableEvents3
     public int OnBeforeSave(uint cookie)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (((Options)GetDialogPage(typeof(Options))).FormatOnSave)
+        try
         {
-            var document = documents!.GetDocumentInfo(cookie);
-            if (Buffer(document.Moniker, document.DocData) is { } buffer)
-                Format(document.Moniker, buffer);
+            if (((Options)GetDialogPage(typeof(Options))).FormatOnSave)
+            {
+                var document = documents!.GetDocumentInfo(cookie);
+                if (Buffer(document.Moniker, document.DocData) is { } buffer)
+                    Format(document.Moniker, buffer);
+            }
         }
-        // Never stop a save, even if the file has a syntax error.
+        catch (Exception e) when (!ErrorHandler.IsCriticalException(e))
+        {
+            Report(e);
+        }
+        // Never stop a save, whatever went wrong.
         return VSConstants.S_OK;
     }
 
@@ -121,29 +135,26 @@ public sealed class RazorForgePackage : AsyncPackage, IVsRunningDocTableEvents3
         return data is IVsTextBuffer text ? editors!.GetDocumentBuffer(text) : null;
     }
 
-    private void Format(string path, ITextBuffer buffer)
+    private static void Format(string path, ITextBuffer buffer)
+    {
+        var text = buffer.CurrentSnapshot.GetText();
+        var formatted = Formatter.Format(path, text);
+        if (formatted == text)
+            return;
+        // Only touch lines that differ, so that the caret, breakpoints and folds stay in place.
+        var minimal = new EditOptions(
+            computeMinimalChange: true,
+            new StringDifferenceOptions { DifferenceType = StringDifferenceTypes.Line }
+        );
+        using var edit = buffer.CreateEdit(minimal, reiteratedVersionNumber: null, editTag: null);
+        edit.Replace(0, text.Length, formatted);
+        edit.Apply();
+    }
+
+    private void Report(Exception e)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        var status = (IVsStatusbar?)GetService(typeof(SVsStatusbar));
-        try
-        {
-            var text = buffer.CurrentSnapshot.GetText();
-            var formatted = Formatter.Format(path, text);
-            if (formatted == text)
-                return;
-            // Only touch lines that differ, so that the caret, breakpoints and folds stay in place.
-            var minimal = new EditOptions(
-                computeMinimalChange: true,
-                new StringDifferenceOptions { DifferenceType = StringDifferenceTypes.Line }
-            );
-            using var edit = buffer.CreateEdit(minimal, reiteratedVersionNumber: null, editTag: null);
-            edit.Replace(0, text.Length, formatted);
-            edit.Apply();
-        }
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception or IOException)
-        {
-            status?.SetText("RazorForge: " + e.Message);
-        }
+        ((IVsStatusbar?)GetService(typeof(SVsStatusbar)))?.SetText("RazorForge: " + e.Message);
     }
 
     public int OnAfterFirstDocumentLock(uint cookie, uint type, uint reads, uint edits) =>

@@ -191,6 +191,14 @@ jobs:
         run: |
           java -jar verifier-cli-1.411-all.jar check-plugin dist/release/razorforge-jetbrains-*.zip idea -offline | tee report
           grep -q '^Plugin .*: Compatible$' report
+          if grep -E 'API usages|structure warnings' report; then exit 1; fi
+      - name: Check that the packed programs can run
+        run: |
+          for file in dist/release/*; do
+            test "$(unzip -Z "$file" | grep -c '/razorforge$')" = "$(unzip -Z "$file" | grep -c '^-rwxr-xr-x.*/razorforge$')"
+          done
+          unzip -q dist/release/razorforge-*-linux-x64.vsix -d vsix
+          printf 'class A{}' | vsix/extension/bin/razorforge --stdin-filepath A.cs
       - uses: actions/upload-artifact@v7
         with:
           name: extensions
@@ -207,7 +215,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: "{bin-*,licenses}"
+          pattern: "{bin-windows-*,licenses}"
           path: dist
           merge-multiple: true
       - name: Build the extension
