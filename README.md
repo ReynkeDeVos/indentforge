@@ -4,11 +4,11 @@
 
 [Editor setup](#set-up-your-editor) · [CLI and CI](#cli-and-ci) · [Switch a project](docs/adopting.md) · [Benchmarks](#how-fast-is-it) · [Releases](https://github.com/ReynkeDeVos/indentforge/releases)
 
-**Watch what changes on save.** Follow a Blazor click handler, inline CSS and a C# method as they reformat in place. Unmute for the keystrokes and original soundtrack.
+**Watch what changes on save.** One Blazor file with five languages, one long LINQ query, then 682 C# files in the terminal. Unmute for the keystrokes and original soundtrack.
 
 https://github.com/user-attachments/assets/4b68a62b-cf81-4f32-8970-de569b1e728e
 
-The video still shows the old name, RazorForge. [Demo and audio credits](docs/audio-credits.md)
+[Demo and audio credits](docs/audio-credits.md)
 
 ## Why Indentforge?
 
@@ -19,19 +19,21 @@ The Rust binary includes [CSharpier](https://csharpier.com/)-inspired C# formatt
 <details>
 <summary><strong>Try the example from the video</strong></summary>
 
-The demo uses 42 columns to make wrapping easy to see. Paste this into a shell with Indentforge installed.
+The demo uses 72 columns. Paste this into a shell with Indentforge installed.
 
 ```sh
-indentforge --width 42 --stdin-filepath Orders.razor <<'RAZOR'
-<button class="add-two" @onclick="()=>Add(2)">
-    Add two. Total: $@(price*qty)
-</button>
+indentforge --width 72 --stdin-filepath Checkout.razor <<'RAZOR'
+@page "/checkout"
+<button class="buy" disabled="@busy" @onclick="async()=>await Buy(2)">$@(price*2)</button>
 <style>
-.add-two{color:white;background:#222;}
+.buy{color:white;background:#e34a16}
 </style>
+<script>
+function ding(n){for(let i=0;i<n;i++)bell.play()}
+</script>
 @code {
-int qty=1,price=15;
-void Add(int n){qty+=n;}
+decimal price=15;bool busy;
+async Task Buy(int n){busy=true;await Cart.Order(n);busy=false;}
 }
 RAZOR
 ```
@@ -39,24 +41,32 @@ RAZOR
 Indentforge prints the result without writing a file.
 
 ```razor
+@page "/checkout"
 <button
-    class="add-two"
-    @onclick="() => Add(2)">
-    Add two. Total: $@(price * qty)
-</button>
+    class="buy"
+    disabled="@busy"
+    @onclick="async () => await Buy(2)">$@(price * 2)</button>
 <style>
-    .add-two {
+    .buy {
         color: white;
-        background: #222;
+        background: #e34a16;
     }
 </style>
+<script>
+    function ding(n) {
+        for (let i = 0; i < n; i++) bell.play();
+    }
+</script>
 @code
 {
-    int qty = 1, price = 15;
+    decimal price = 15;
+    bool busy;
 
-    void Add(int n)
+    async Task Buy(int n)
     {
-        qty += n;
+        busy = true;
+        await Cart.Order(n);
+        busy = false;
     }
 }
 ```
