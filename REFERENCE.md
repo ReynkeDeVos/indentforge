@@ -23,38 +23,36 @@ Check and diff exit with **0** for clean, **1** for changes and **2** for errors
 
 ## Cache
 
-`--cache FILE` makes repeated runs over the same project about ten times faster. RazorForge remembers which files were already clean and skips them in `check`, `diff` and `format`. It is off by default.
+RazorForge remembers which files were already clean and skips them the next time `check`, `diff` or `format` runs. This is on by default and makes repeated runs over the same project at least ten times faster. Version 0.2.0 still needs `--cache FILE` for it.
 
-```sh
-razorforge check . --cache "$(git rev-parse --git-path razorforge-cache)"
-```
+A file is formatted again when its content, name, resolved settings or the RazorForge version changes. You never need to clear the cache after editing `.editorconfig`. Files with conditional .NET template blocks are always formatted. Only files that need no change are remembered, so the first run after a large reformat still takes the full time.
 
-This path stays out of your commits and also works in Git worktrees.
-
-| Situation | Use the cache? |
+| Option | Effect |
 | --- | --- |
-| Git hook or local script that checks the whole project again and again | **Yes.** Most files have not changed since the last run. |
-| CI on your own runner that keeps its checkout | **Yes.** The command above works as it is, because the file survives in `.git`. |
-| CI on a hosted runner, such as GitHub Actions | **Only for very large projects.** Downloading and uploading the cache takes a few seconds itself. Try it if the check alone takes longer than that. |
-| CI that starts empty and does not restore the file | **No.** Every run is a first run, which formats everything and also writes the cache. |
-| Format on save in an editor | **No.** One file takes milliseconds, and `--stdin-filepath` does not accept a cache. |
-| A handful of files, or a single run | **No.** There is little to skip. |
-| First formatting of an existing project | **Not yet.** Only files that need no change are remembered, so it helps after the project is clean. |
-| Final check before a release | **No.** Run it once without the cache to check every file again. |
+| `--no-cache` | Formats every file again. Use it for a final check before a release or when you change RazorForge itself. |
+| `--cache FILE` | Keeps the list in `FILE` instead. Its directory must already exist. Do not commit the file. |
 
-A file is formatted again when its content, name, resolved settings or the RazorForge version changes. You never need to clear the cache after editing `.editorconfig`. Files with conditional .NET template blocks are always formatted.
+All projects share one small file that holds only hashes. You can delete it at any time.
 
-The file holds only hashes. Do not commit it. You can delete it at any time, and the next run fills it again. Its directory must already exist.
+| System | Location |
+| --- | --- |
+| Linux | `$XDG_CACHE_HOME/razorforge/clean-files`, or `~/.cache/razorforge/clean-files` |
+| macOS | `~/Library/Caches/razorforge/clean-files` |
+| Windows | `%LOCALAPPDATA%\razorforge\clean-files` |
 
-For a very large project on GitHub Actions, add this after the checkout step. It restores the newest cache and saves a new one after each successful run.
+If that directory is missing or read-only, as in some containers, RazorForge formats every file and carries on.
+
+**Editors** · Format on save sends one unsaved buffer through `--stdin-filepath`. That takes milliseconds and does not use the cache.
+
+**CI** · A runner that keeps its home directory between jobs needs no setup. Hosted runners start empty, so every run formats everything. Restoring the cache there takes a few seconds itself and only pays off for very large projects. On GitHub Actions with Linux, add this after the checkout step.
 
 ```yaml
 - uses: actions/cache@v6
   with:
-    path: ${{ runner.temp }}/razorforge-cache
+    path: ~/.cache/razorforge
     key: razorforge-${{ runner.os }}-${{ github.run_id }}
     restore-keys: razorforge-${{ runner.os }}-
-- run: razorforge check . --cache "${{ runner.temp }}/razorforge-cache"
+- run: razorforge check .
 ```
 
 ## Ignoring files
@@ -192,5 +190,7 @@ cargo build --release --locked
 node --test editors/vscode/extension.test.js
 node editors/vscode/package.js
 ```
+
+The cache only notices a new version number, not a changed build. Pass `--no-cache` when you try out formatter changes on real files.
 
 Packaging needs Node and aube. Run it on each target platform. It copies the local release executable into a platform-specific VSIX without publishing it. The CLI and VSIX are build outputs and are excluded from Git.

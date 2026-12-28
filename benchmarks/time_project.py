@@ -9,7 +9,7 @@ import tempfile
 import time
 
 commands = {
-    "razorforge": ["razorforge", "format", "src"],
+    "razorforge": ["razorforge", "format", "--no-cache", "src"],
     "csharpier": ["csharpier", "format", "--no-cache", "--no-msbuild-check", "src"],
     "dotnet": ["dotnet", "format", "whitespace", "Sample.csproj", "--no-restore", "-v", "diag"],
     "dotnet-folder": ["dotnet", "format", "whitespace", "--folder", "src", "-v", "diag"],

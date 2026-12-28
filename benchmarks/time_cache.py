@@ -16,7 +16,7 @@ JB = ["jb", "cleanupcode", "Sample.sln", "--no-build", "--profile=Built-in: Refo
 CSHARPIER = ["csharpier", "format", "--no-msbuild-check", "src"]
 # dotnet format has no cache option, so it only has one mode.
 commands = {
-    "razorforge": {"no_cache": ["razorforge", "format", "src"],
+    "razorforge": {"no_cache": ["razorforge", "format", "--no-cache", "src"],
                    "cache": ["razorforge", "format", "--cache", "cache/razorforge", "src"]},
     "csharpier": {"no_cache": [*CSHARPIER, "--no-cache"], "cache": CSHARPIER},
     "dotnet": {"no_cache": ["dotnet", "format", "whitespace", "Sample.csproj", "--no-restore"]},
