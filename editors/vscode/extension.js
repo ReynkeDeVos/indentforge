@@ -44,7 +44,8 @@ function activate(context) {
           return [vscode.TextEdit.replace(range, output)];
         } catch (error) {
           if (!token.isCancellationRequested)
-            vscode.window.showErrorMessage("RazorForge: " + error.message);
+            // A popup for every save of unfinished code would be in the way.
+            vscode.window.setStatusBarMessage("$(warning) RazorForge: " + error.message, 8000);
           return [];
         } finally {
           cancellation.dispose();

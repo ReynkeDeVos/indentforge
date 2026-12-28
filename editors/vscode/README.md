@@ -1,8 +1,10 @@
 # RazorForge
 
-Install the VSIX for the operating system and architecture running your VS Code workspace. The formatter is included. Open a file on disk and choose **Format Document With… → RazorForge**. To use it by default, select **Configure Default Formatter… → RazorForge** for each desired language.
+One formatter for C#, Razor, Blazor, MSBuild and web files. Long calls, LINQ chains and component attributes wrap the same way in `.cs` and `.razor` files. The formatter is included, so there is nothing else to install.
 
-For automatic formatting, enable **Editor: Format On Save** in the language's settings. For example, use the following for C# and Razor with or without Microsoft’s C# extension.
+## Format on save
+
+Add this to your user settings, or to `.vscode/settings.json` to share it with your team.
 
 ```json
 {
@@ -13,4 +15,19 @@ For automatic formatting, enable **Editor: Format On Save** in the language's se
 }
 ```
 
-The formatter reads your current buffer, including unsaved edits. Save untitled buffers to a supported filename first. The extension supports C#, Razor, .NET project files, XML, HTML, CSS, SCSS, JavaScript, TypeScript, solution filters, web manifests, JSON, JSONC and YAML.
+To format one file, run **Format Document With… → RazorForge**.
+
+If a file has a syntax error, it stays as it is and the status bar shows the reason.
+
+## Same result everywhere
+
+[Visual Studio, Rider, Neovim](https://github.com/ReynkeDeVos/razorforge#set-up-your-editor) and [CI](https://github.com/ReynkeDeVos/razorforge#cli-and-ci) run the same program and read the same `.editorconfig`. Use the same version in all of them.
+
+## Good to know
+
+- It formats C#, Razor, .NET project files, XML, HTML, CSS, SCSS, JavaScript, TypeScript, JSON and YAML.
+- It works with or without Microsoft's C# extension.
+- Untitled files need a name first.
+- It runs on your machine and sends nothing anywhere.
+
+[Documentation](https://github.com/ReynkeDeVos/razorforge#readme) · [Report a problem](https://github.com/ReynkeDeVos/razorforge/issues)

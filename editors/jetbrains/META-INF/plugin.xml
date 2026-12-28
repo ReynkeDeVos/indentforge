@@ -2,12 +2,24 @@
   <id>dev.reynkedevos.razorforge</id>
   <name>RazorForge</name>
   <vendor url="https://github.com/ReynkeDeVos/razorforge">ReynkeDeVos</vendor>
-  <version>0.2.0</version>
+  <version>@version@</version>
   <idea-version since-build="263" />
-  <description>Use the bundled RazorForge formatter for whole-file Reformat Code in C#, Razor, XML, YAML and web files. Linux x64.</description>
+  <description><![CDATA[
+    <p>One formatter for C#, Razor, Blazor, MSBuild and web files. Long calls, LINQ chains and component attributes wrap the same way in <code>.cs</code> and <code>.razor</code> files.</p>
+    <ul>
+      <li><b>Format on save:</b> turn on <b>Settings → Tools → Actions on Save → Format with RazorForge</b>. The setting applies to the current project.</li>
+      <li><b>Format now:</b> <b>Tools → Format with RazorForge</b>, or assign a shortcut.</li>
+      <li><b>Same result everywhere:</b> CI, Visual Studio, VS Code and Neovim use the same program and the same <code>.editorconfig</code>.</li>
+    </ul>
+    <p>The formatter is included for Windows, macOS and Linux on x64 and Arm64. It runs on your machine and sends nothing anywhere.</p>
+    <p><a href="https://github.com/ReynkeDeVos/razorforge#readme">Documentation</a> · <a href="https://github.com/ReynkeDeVos/razorforge/issues">Report a problem</a></p>
+  ]]></description>
+  <change-notes><![CDATA[<a href="https://github.com/ReynkeDeVos/razorforge/releases/tag/v@version@">What changed in @version@</a>]]></change-notes>
   <depends>com.intellij.modules.platform</depends>
   <extensions defaultExtensionNs="com.intellij">
     <formattingService implementation="dev.reynkedevos.razorforge.RazorForge" order="first" />
+    <actionOnSave id="RazorForge" implementation="dev.reynkedevos.razorforge.FormatOnSave" order="last" />
+    <actionOnSaveInfoProvider id="RazorForge" implementation="dev.reynkedevos.razorforge.FormatOnSave$Setting" />
     <notificationGroup id="RazorForge" displayType="BALLOON" />
   </extensions>
   <actions>
