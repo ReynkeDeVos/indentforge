@@ -6,7 +6,7 @@
 
 **Watch what changes on save.** One Blazor file with five languages, one long LINQ query, then 682 C# files in the terminal. Unmute for the keystrokes and original soundtrack.
 
-https://github.com/user-attachments/assets/4232d376-b6a4-44ee-a626-42acf67e7034
+https://github.com/user-attachments/assets/f8b33d32-0542-4dae-a941-18d11fc2f83c
 
 [Demo and audio credits](docs/audio-credits.md)
 
