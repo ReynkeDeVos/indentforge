@@ -37,6 +37,16 @@ pub struct Options {
     pub wrap_attributes: bool,
     pub sort_named_imports_exports: bool,
 }
+impl Options {
+    fn indent_width(&self) -> usize {
+        if self.indent == "\t" {
+            self.tab_width
+        } else {
+            self.indent.len()
+        }
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
@@ -154,6 +164,12 @@ pub fn fingerprint(path: &Path, bytes: &[u8], source: &str, cfg: &Settings) -> O
     let mut hash = DefaultHasher::new();
     (env!("CARGO_PKG_VERSION"), path.file_name(), cfg, bytes).hash(&mut hash);
     Some(hash.finish())
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    a.split_ascii_whitespace()
+        .flat_map(str::bytes)
+        .eq(b.split_ascii_whitespace().flat_map(str::bytes))
 }
 
 /// Files with a supported suffix that contain another data format.

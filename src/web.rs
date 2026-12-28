@@ -10,11 +10,7 @@ thread_local! {
 
 pub fn document(src: &str, opts: &Options, ext: &str) -> Result<String, String> {
     let tabs = opts.indent == "\t";
-    let size = if tabs {
-        opts.tab_width
-    } else {
-        opts.indent.len()
-    };
+    let size = opts.indent_width();
     let path = format!("file.{ext}");
     let path = Path::new(&path);
     match ext {
