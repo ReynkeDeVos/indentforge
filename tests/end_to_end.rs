@@ -617,6 +617,7 @@ fn markup_that_stays_as_written() {
     let region = code("#region Don't").replace("}\n", "#endregion\nchar c='a';}");
     let out = stable("Region.razor", &region);
     assert!(out.contains("=> @<i>@(1 + 2)</i>;"), "{out}");
+    stable("Head.razor", "@if(F(@<p>@(1+2)</p>)){<p>ok</p>}");
 }
 
 #[test]

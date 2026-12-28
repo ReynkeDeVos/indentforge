@@ -164,7 +164,8 @@ impl Finder<'_> {
                 while self.src.get(end) == Some(&b'.') && !self.word(end + 1).is_empty() {
                     end += 1 + self.word(end + 1).len();
                 }
-                if members {
+                let block = matches!(word, "if" | "for" | "foreach" | "while" | "switch");
+                if members || block {
                     end = self.space(end);
                 }
                 pos = match self.src.get(end) {
@@ -347,7 +348,10 @@ impl Finder<'_> {
         let mut pos = pos + if raw { quotes } else { 1 };
         loop {
             let c = *self.src.get(pos)?;
-            let count = self.run(pos, c);
+            let count = match c {
+                b'"' | b'{' => self.run(pos, c),
+                _ => 1,
+            };
             match c {
                 b'"' if raw && count < quotes => pos += count,
                 b'"' if raw => return Some(pos + count),
