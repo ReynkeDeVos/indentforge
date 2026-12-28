@@ -321,7 +321,12 @@ impl Cache {
     }
 }
 
-fn process(path: &Path, args: &Cli, cache: Option<&Cache>) -> Result<Option<String>> {
+fn process(
+    path: &Path,
+    args: &Cli,
+    cache: Option<&Cache>,
+    configs: &razorforge::ConfigCache,
+) -> Result<Option<String>> {
     let bytes = if args.stdin_filepath.is_some() {
         io::read_to_string(io::stdin().lock())?.into_bytes()
     } else {
@@ -331,7 +336,7 @@ fn process(path: &Path, args: &Cli, cache: Option<&Cache>) -> Result<Option<Stri
     if args.stdin_filepath.is_some() && ignored(path, false, args.verbose, &mut HashMap::new())? {
         return Ok((!args.diff && !args.check).then(|| input.into_owned()));
     }
-    let settings = razorforge::settings(path, &input, args.width)?;
+    let settings = razorforge::settings(path, &input, args.width, configs)?;
     let entry = cache.zip(settings.as_ref()).and_then(|(cache, cfg)| {
         Some((cache, razorforge::fingerprint(path, &bytes, &input, cfg)?))
     });
@@ -494,8 +499,9 @@ fn run(mut args: Cli) -> Result<u8> {
         io::stdout().write_all(razorforge::decode(&fs::read(&args.paths[0])?)?.as_bytes())?;
         return Ok(0);
     }
+    let configs = razorforge::ConfigCache::default();
     let format_one = |path: &PathBuf| {
-        process(path, &args, cache.as_ref()).with_context(|| path.display().to_string())
+        process(path, &args, cache.as_ref(), &configs).with_context(|| path.display().to_string())
     };
     let results: Vec<_> = if paths.len() < 4 {
         paths.iter().map(format_one).enumerate().collect()

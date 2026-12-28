@@ -823,3 +823,17 @@ fn cache_skips_only_unchanged_clean_files() {
         assert_eq!(fs::read_to_string(root.join("A.cs")).unwrap(), dirty);
     }
 }
+
+#[test]
+fn editorconfig_changes_apply_to_the_next_call() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("A.cs");
+    let with = |rule: &str| {
+        let config = format!("root=true\n[*.cs]\n{rule}\n");
+        fs::write(dir.path().join(".editorconfig"), config).unwrap();
+        format(&path, "class A{int x;}", None)
+    };
+    assert!(with("indent_size=2").unwrap().contains("\n  int x;"));
+    assert!(with("indent_size=3").unwrap().contains("\n   int x;"));
+    assert!(with("not a pair").is_err());
+}
