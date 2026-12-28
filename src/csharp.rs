@@ -198,7 +198,34 @@ fn parse_checked(parser: &mut Parser, src: &str) -> Result<Tree, String> {
     Ok(tree)
 }
 
+const TOO_DEEP: &str = "C# nesting limit exceeded";
+
 fn rewrite(
+    src: &str,
+    opts: &Options,
+    depth: usize,
+    prefix: &str,
+    suffix: &str,
+    inline: bool,
+) -> Result<String, String> {
+    let run = |limit| rewrite_within(limit, src, opts, depth, prefix, suffix, inline);
+    match run(512) {
+        // Each operator in a long chain adds a level. Such files are rare, so only they pay for a
+        // stack that is large enough.
+        Err(e) if e == TOO_DEEP => std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(128 << 20)
+                .spawn_scoped(scope, || run(10_000))
+                .map_err(|e| e.to_string())?
+                .join()
+                .map_err(|_| "C# formatting failed")?
+        }),
+        result => result,
+    }
+}
+
+fn rewrite_within(
+    limit: usize,
     src: &str,
     opts: &Options,
     depth: usize,
@@ -222,6 +249,7 @@ fn rewrite(
         tokens: vec![],
         groups: vec![],
         opts,
+        limit,
     };
     layout.collect(tree.root_node(), "", "", depth, 0, None)?;
     let output = layout.render(inline);
@@ -238,7 +266,7 @@ fn rewrite(
             .bytes()
             .filter(|b| !b.is_ascii_whitespace())
             .eq(output.bytes().filter(|b| !b.is_ascii_whitespace()))
-            || !unchanged(tree.root_node(), check.root_node(), &input, &formatted, 0)
+            || !unchanged(tree.root_node(), check.root_node(), &input, &formatted)
         {
             return Err("formatting would change C# syntax or tokens".into());
         }
@@ -262,23 +290,27 @@ fn atomic(node: Node) -> bool {
         || node.kind().starts_with("preproc_")
 }
 
-fn unchanged(a: Node, b: Node, left: &str, right: &str, level: usize) -> bool {
-    if level > 512 || a.kind_id() != b.kind_id() || a.child_count() != b.child_count() {
-        return false;
+fn unchanged(a: Node, b: Node, left: &str, right: &str) -> bool {
+    let mut pairs = vec![(a, b)];
+    while let Some((a, b)) = pairs.pop() {
+        if a.kind_id() != b.kind_id() || a.child_count() != b.child_count() {
+            return false;
+        }
+        let (x, y) = (&left[a.byte_range()], &right[b.byte_range()]);
+        let same = if a.kind() == "documentation_comment" {
+            let lines = x.lines().map(str::trim_start);
+            lines.eq(y.lines().map(str::trim_start))
+        } else if atomic(a) {
+            x.trim_end_matches('\n') == y.trim_end_matches('\n')
+        } else {
+            pairs.extend(a.children(&mut a.walk()).zip(b.children(&mut b.walk())));
+            true
+        };
+        if !same {
+            return false;
+        }
     }
-    if a.kind() == "documentation_comment" {
-        return left[a.byte_range()]
-            .lines()
-            .map(str::trim_start)
-            .eq(right[b.byte_range()].lines().map(str::trim_start));
-    }
-    if atomic(a) {
-        return left[a.byte_range()].trim_end_matches('\n')
-            == right[b.byte_range()].trim_end_matches('\n');
-    }
-    a.children(&mut a.walk())
-        .zip(b.children(&mut b.walk()))
-        .all(|(x, y)| unchanged(x, y, left, right, level + 1))
+    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -318,7 +350,7 @@ impl Token<'_> {
             self.parent,
             "binary_expression" | "assignment_expression" | "conditional_expression"
         ) && self.kind == self.text
-            && !matches!(self.text, "true" | "false" | "null")
+            && !matches!(self.text, "this" | "base")
     }
     fn control(&self) -> bool {
         matches!(
@@ -364,6 +396,7 @@ struct Layout<'a> {
     src: &'a str,
     range: Range<usize>,
     opts: &'a Options,
+    limit: usize,
     tokens: Vec<Token<'a>>,
 }
 
@@ -404,8 +437,8 @@ impl<'a> Layout<'a> {
         if n.end_byte() <= self.range.start || n.start_byte() >= self.range.end {
             return Ok(());
         }
-        if level > 512 {
-            return Err("C# nesting limit exceeded".into());
+        if level >= self.limit {
+            return Err(TOO_DEEP.into());
         }
         let kind = n.kind();
         if atomic(n) {
@@ -807,6 +840,10 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     if x == "]" && matches!(a.parent, "declaration_attribute" | "global_attribute") {
         return Line;
     }
+    // Unbound types such as IDictionary<,>.
+    if a.generic() && matches!(x, "<" | ",") && matches!(y, "," | ">") {
+        return Tight;
+    }
     if y == "," && o.space_before_comma {
         return Space;
     }
@@ -1044,6 +1081,41 @@ mod tests {
             stable("var p=new Person{Name=firstName,Age=currentAge};", &o),
             "var p = new Person\n{\n    Name = firstName,\n    Age = currentAge\n};"
         );
+    }
+
+    #[test]
+    fn unbound_generics_and_wrapped_this() {
+        let o = Options {
+            width: 30,
+            ..Options::default()
+        };
+        assert_eq!(
+            stable(
+                "F(typeof(IDictionary< , >),typeof(Func<,,>));",
+                &Options::default()
+            ),
+            "F(typeof(IDictionary<,>), typeof(Func<,,>));"
+        );
+        for name in ["this", "base"] {
+            assert_eq!(
+                stable(&format!("var x=someCondition?{name}:someOther;"), &o),
+                format!("var x = someCondition\n    ? {name}\n    : someOther;")
+            );
+        }
+    }
+
+    #[test]
+    fn long_operator_chains() {
+        let chain = |n| format!("var x = {};", vec!["1"; n].join(" + "));
+        let o = Options {
+            width: 100_000,
+            ..Options::default()
+        };
+        let dense = chain(5_000).replace(" + ", "+");
+        assert_eq!(stable(&dense, &o), chain(5_000));
+        let ignored = format!("int y=1;\n// razorforge-ignore\n{dense}");
+        assert_eq!(stable(&ignored, &o), ignored.replace("y=1", "y = 1"));
+        assert!(format(&chain(20_000), &o).is_err());
     }
 
     #[test]
