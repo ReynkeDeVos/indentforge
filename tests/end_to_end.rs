@@ -827,7 +827,7 @@ fn cache_is_on_by_default() {
     }
     assert!(run(&["check"]).status.success());
     let first = fs::read(&cache).unwrap();
-    assert!(first.len() > 19);
+    assert!(first.len() > 20);
     // A damaged cache starts over, and an unusable directory only means no cache.
     fs::write(&cache, "damaged").unwrap();
     assert!(run(&["check"]).status.success());
@@ -853,7 +853,7 @@ fn cache_skips_only_unchanged_clean_files() {
             .status
             .code()
     };
-    let entries = || fs::read(root.join("clean.cache")).map_or(0, |data| (data.len() - 19) / 8);
+    let entries = || fs::read(root.join("clean.cache")).map_or(0, |data| (data.len() - 20) / 8);
     fs::write(root.join("A.cs"), "class A{int x;}").unwrap();
     fs::write(root.join("B.cs"), "class B\n{\n    int x;\n}\n").unwrap();
     assert_eq!(run(&["check"]), Some(1));

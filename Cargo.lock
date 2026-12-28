@@ -551,6 +551,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "indentforge"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "clap_complete",
+ "dprint-plugin-json",
+ "dprint-plugin-typescript",
+ "ec4rs",
+ "ignore",
+ "jsonc-parser 0.35.0",
+ "malva",
+ "markup_fmt",
+ "mimalloc",
+ "pretty_yaml",
+ "rayon",
+ "roxmltree",
+ "saphyr-parser",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tree-sitter",
+ "tree-sitter-c-sharp",
+ "tree-sitter-razor-modern",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1055,34 +1083,6 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
-]
-
-[[package]]
-name = "indentforge"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "clap",
- "clap_complete",
- "dprint-plugin-json",
- "dprint-plugin-typescript",
- "ec4rs",
- "ignore",
- "jsonc-parser 0.35.0",
- "malva",
- "markup_fmt",
- "mimalloc",
- "pretty_yaml",
- "rayon",
- "roxmltree",
- "saphyr-parser",
- "serde",
- "serde_json",
- "similar",
- "tempfile",
- "tree-sitter",
- "tree-sitter-c-sharp",
- "tree-sitter-razor-modern",
 ]
 
 [[package]]
