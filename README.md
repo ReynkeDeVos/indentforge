@@ -136,10 +136,10 @@ Verify format on save with a temporary .razor file. Do not reformat my project.
 <details>
 <summary><strong>VS Code</strong></summary>
 
-[Download the VSIX](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.1.6/razorforge-0.1.6-linux-x64.vsix) → **Extensions → … → Install from VSIX…**. Or run
+[Download the VSIX](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/razorforge-0.2.0-linux-x64.vsix) → **Extensions → … → Install from VSIX…**. Or run
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.1.6/install.sh | sh -s -- vscode
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.2.0/install.sh | sh -s -- vscode
 ```
 
 Choose **Format Document With… → Configure Default Formatter… → RazorForge** for each language. Turn on [Editor → Format On Save](editors/vscode/README.md).
@@ -149,14 +149,14 @@ Choose **Format Document With… → Configure Default Formatter… → RazorFor
 <details>
 <summary><strong>Rider 2026.3</strong></summary>
 
-[Download the plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.1.6/razorforge-jetbrains-0.1.6-linux-x64.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Use **Tools → Format with RazorForge**. [File Watchers](editors/README.md#intellij-idea-and-rider) are an alternative for automatic formatting on save.
+[Download the plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/razorforge-jetbrains-0.2.0-linux-x64.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Use **Tools → Format with RazorForge**. [File Watchers](editors/README.md#intellij-idea-and-rider) are an alternative for automatic formatting on save.
 
 </details>
 
 <details>
 <summary><strong>IntelliJ IDEA 2026.3</strong></summary>
 
-[Download the plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.1.6/razorforge-jetbrains-0.1.6-linux-x64.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Use **Tools → Format with RazorForge**. [File Watchers](editors/README.md#intellij-idea-and-rider) are an alternative for automatic formatting on save.
+[Download the plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/razorforge-jetbrains-0.2.0-linux-x64.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Use **Tools → Format with RazorForge**. [File Watchers](editors/README.md#intellij-idea-and-rider) are an alternative for automatic formatting on save.
 
 </details>
 
@@ -164,7 +164,7 @@ Choose **Format Document With… → Configure Default Formatter… → RazorFor
 <summary><strong>Neovim 0.10+</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.1.6/install.sh | sh -s -- nvim
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.2.0/install.sh | sh -s -- nvim
 ```
 
 Restart Neovim. Save a file or run `:RazorForge`. No plugin manager required. If you already use Conform, see the [manual setup](editors/README.md#neovim).
@@ -175,7 +175,7 @@ Restart Neovim. Save a file or run `:RazorForge`. No plugin manager required. If
 <summary><strong>LazyVim</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.1.6/install.sh | sh -s -- lazyvim
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.2.0/install.sh | sh -s -- lazyvim
 ```
 
 Restart LazyVim and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. If autoformat is off, run `:lua vim.b.autoformat = true` for this buffer. Use `<leader>cf` for a manual pass. This uses LazyVim’s Conform setup. Skip the plain Neovim installer.
@@ -186,7 +186,7 @@ Restart LazyVim and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. If autoformat 
 <summary><strong>Zed</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.1.6/install.sh | sh -s -- zed
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.2.0/install.sh | sh -s -- zed
 ```
 
 Restart Zed and save a file. Enable the [language extensions](editors/README.md#zed) you use. Razor files use HTML highlighting.
@@ -197,7 +197,7 @@ Restart Zed and save a file. Enable the [language extensions](editors/README.md#
 <summary><strong>Helix</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.1.6/install.sh | sh -s -- helix
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.2.0/install.sh | sh -s -- helix
 ```
 
 Restart Helix and save a file or run `:format`. The built-in external formatter needs no plugin.
@@ -211,6 +211,8 @@ razorforge diff .     # Preview changes
 razorforge format .   # Apply them
 razorforge check .    # CI exits 0 if clean, 1 for changes, 2 on error
 ```
+
+Checking a large project over and over, such as in a Git hook? `--cache FILE` skips files that were already clean and is about ten times faster. [When to use it and when not to](REFERENCE.md#cache).
 
 <details>
 <summary><strong>Install with mise · Linux x64</strong></summary>
@@ -241,7 +243,7 @@ Uses the Linux x64 binary where available. Other hosts build from source.
 <summary><strong>Install with the shell script · Linux x64</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.1.6/install.sh | sh -s -- cli
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.2.0/install.sh | sh -s -- cli
 ```
 
 Installs to `~/.local/bin`. Keep that directory on your PATH.
@@ -251,7 +253,7 @@ Installs to `~/.local/bin`. Keep that directory on your PATH.
 <details>
 <summary><strong>Download the binary · Linux x64</strong></summary>
 
-[Get the archive](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.1.6/razorforge-0.1.6-linux-x64.tar.gz) and [checksums](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.1.6/SHA256SUMS). Extract `razorforge` into a directory on your PATH.
+[Get the archive](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/razorforge-0.2.0-linux-x64.tar.gz) and [checksums](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/SHA256SUMS). Extract `razorforge` into a directory on your PATH.
 
 </details>
 
@@ -261,7 +263,7 @@ Installs to `~/.local/bin`. Keep that directory on your PATH.
 Requires stable Rust and a C compiler.
 
 ```sh
-cargo install --locked --git https://github.com/ReynkeDeVos/razorforge --tag v0.1.6
+cargo install --locked --git https://github.com/ReynkeDeVos/razorforge --tag v0.2.0
 ```
 
 </details>

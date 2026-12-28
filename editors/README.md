@@ -19,7 +19,7 @@ node --test extension.test.js
 node package.js
 ```
 
-The last command runs VSCE locally and writes a file such as `razorforge-0.1.6-linux-x64.vsix`. For a custom Cargo target directory, pass the path to the host's release binary as the first argument to `package.js`. It never publishes the package.
+The last command runs VSCE locally and writes a file such as `razorforge-0.2.0-linux-x64.vsix`. For a custom Cargo target directory, pass the path to the host's release binary as the first argument to `package.js`. It never publishes the package.
 
 ## Manual CLI installation
 
@@ -66,7 +66,7 @@ The [built-in language list](https://github.com/helix-editor/helix/blob/25.07.1/
 
 ## IntelliJ IDEA and Rider
 
-For JetBrains 2026.3 on Linux x64, install the [plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.1.6/razorforge-jetbrains-0.1.6-linux-x64.zip) from disk. It registers a whole-file formatting service and **Tools → Format with RazorForge**. The plugin includes the formatter. To build locally, use JDK 25, run `cargo build --release --locked` and then `editors/jetbrains/package.sh /path/to/rider`. The ZIP is written to `target/`.
+For JetBrains 2026.3 on Linux x64, install the [plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/razorforge-jetbrains-0.2.0-linux-x64.zip) from disk. It registers a whole-file formatting service and **Tools → Format with RazorForge**. The plugin includes the formatter. To build locally, use JDK 25, run `cargo build --release --locked` and then `editors/jetbrains/package.sh /path/to/rider`. The ZIP is written to `target/`.
 
 ### File Watchers alternative
 

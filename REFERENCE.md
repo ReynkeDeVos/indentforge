@@ -21,7 +21,41 @@ Use `--help` or `--version` to inspect the installed CLI. `format` (aliases `fmt
 
 Check and diff exit with **0** for clean, **1** for changes and **2** for errors. Standard input never writes to the named file. Independent files run in parallel. Each changed file is replaced separately, so a failed batch can still update other files. Preview the first run in a clean checkout.
 
-Add `--cache FILE` to `check`, `diff` or `format` to skip files that were already clean in an earlier run, such as `razorforge check . --cache .git/razorforge-cache` in a Git hook. A file is formatted again when its content, name, resolved settings or the RazorForge version changes. The cache holds only hashes, so you can delete it at any time or keep it between CI runs. It is off by default.
+## Cache
+
+`--cache FILE` makes repeated runs over the same project about ten times faster. RazorForge remembers which files were already clean and skips them in `check`, `diff` and `format`. It is off by default.
+
+```sh
+razorforge check . --cache "$(git rev-parse --git-path razorforge-cache)"
+```
+
+This path stays out of your commits and also works in Git worktrees.
+
+| Situation | Use the cache? |
+| --- | --- |
+| Git hook or local script that checks the whole project again and again | **Yes.** Most files have not changed since the last run. |
+| CI on your own runner that keeps its checkout | **Yes.** The command above works as it is, because the file survives in `.git`. |
+| CI on a hosted runner, such as GitHub Actions | **Only for very large projects.** Downloading and uploading the cache takes a few seconds itself. Try it if the check alone takes longer than that. |
+| CI that starts empty and does not restore the file | **No.** Every run is a first run, which formats everything and also writes the cache. |
+| Format on save in an editor | **No.** One file takes milliseconds, and `--stdin-filepath` does not accept a cache. |
+| A handful of files, or a single run | **No.** There is little to skip. |
+| First formatting of an existing project | **Not yet.** Only files that need no change are remembered, so it helps after the project is clean. |
+| Final check before a release | **No.** Run it once without the cache to check every file again. |
+
+A file is formatted again when its content, name, resolved settings or the RazorForge version changes. You never need to clear the cache after editing `.editorconfig`. Files with conditional .NET template blocks are always formatted.
+
+The file holds only hashes. Do not commit it. You can delete it at any time, and the next run fills it again. Its directory must already exist.
+
+For a very large project on GitHub Actions, add this after the checkout step. It restores the newest cache and saves a new one after each successful run.
+
+```yaml
+- uses: actions/cache@v6
+  with:
+    path: ${{ runner.temp }}/razorforge-cache
+    key: razorforge-${{ runner.os }}-${{ github.run_id }}
+    restore-keys: razorforge-${{ runner.os }}-
+- run: razorforge check . --cache "${{ runner.temp }}/razorforge-cache"
+```
 
 ## Ignoring files
 
