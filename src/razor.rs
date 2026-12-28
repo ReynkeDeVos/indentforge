@@ -823,7 +823,7 @@ impl<'a> Formatter<'a> {
         Ok(out)
     }
 
-    fn header(&self, raw: &str) -> String {
+    fn header(&self, raw: &str, depth: usize) -> String {
         let header = raw.trim();
         let (prefix, code) = if let Some(s) = header.strip_prefix('@') {
             ("@", s)
@@ -837,11 +837,18 @@ impl<'a> Formatter<'a> {
         }
         // Formatting a complete statement also covers for initializers, tuple
         // deconstruction and using declarations, which aren't expressions.
-        let statement = format!("{code} {{}}");
-        if let Ok(formatted) = csharp::block(&statement, self.opts, 0, false)
+        // A catch clause is only valid after a try block.
+        let catch = code.starts_with("catch");
+        let statement = format!("{}{code} {{}}", if catch { "try {}" } else { "" });
+        if let Ok(formatted) = csharp::block(&statement, self.opts, depth, false)
             && let Some((head, _)) = formatted.rsplit_once('{')
         {
-            return format!("{prefix}{}", head.trim_end());
+            let start = if catch {
+                head.find('}').map_or(0, |i| i + 1)
+            } else {
+                0
+            };
+            return format!("{prefix}{}", head[start..].trim());
         }
         header.into()
     }
@@ -861,7 +868,7 @@ impl<'a> Formatter<'a> {
         let Some(close) = nodes.iter().rposition(|c| c.kind() == "}") else {
             return Ok(self.raw(n).into());
         };
-        let mut out = self.header(&self.src[n.start_byte()..nodes[open].start_byte()]);
+        let mut out = self.header(&self.src[n.start_byte()..nodes[open].start_byte()], depth);
         let members = matches!(out.as_str(), "@code" | "@functions");
         if out != "@" {
             if self.opts.brace_new_line || out.contains("//") {
@@ -886,35 +893,22 @@ impl<'a> Formatter<'a> {
         if n.kind() == "razor_do_while" {
             out.push_str(&sep);
             let tail = &self.src[nodes[close].end_byte()..n.end_byte()];
-            out.push_str(&self.header(tail.trim_end_matches(';')));
+            out.push_str(&self.header(tail.trim_end_matches(';'), depth));
             out.push(';');
         } else {
             for (i, &next) in nodes[close + 1..].iter().enumerate() {
-                let after_comment = nodes[close + i].kind() == "comment";
-                match next.kind() {
-                    "block" => {
-                        if after_comment && !self.opts.brace_new_line {
-                            out.push_str(&self.line(depth));
-                        }
-                        out.push_str(&self.node(next, depth)?);
-                    }
-                    "if_statement" => {
-                        if after_comment {
-                            out.push_str(&self.line(depth));
-                        } else {
-                            out.push(' ');
-                        }
-                        out.push_str(&self.node(next, depth)?);
-                    }
-                    _ => {
-                        if after_comment {
-                            out.push_str(&self.line(depth));
-                        } else {
-                            out.push_str(&sep);
-                        }
-                        out.push_str(&self.node(next, depth)?);
-                    }
+                let text = self.node(next, depth)?;
+                if nodes[close + i].kind() == "comment" {
+                    out.push_str(&self.line(depth));
+                    out.push_str(text.trim_start());
+                    continue;
                 }
+                match next.kind() {
+                    "block" => {} // Starts with its own separator.
+                    "if_statement" => out.push(' '),
+                    _ => out.push_str(&sep),
+                }
+                out.push_str(&text);
             }
         }
         Ok(out)
@@ -1120,6 +1114,37 @@ mod tests {
             "@switch(x){case 1:<p>ok</p>break;default:break;}",
             "@switch (x)\n{\n    case 1:\n        <p>ok</p>\n        break;\n    default:\n        break;\n}",
             Options::default(),
+        );
+    }
+
+    #[test]
+    fn nested_headers() {
+        let narrow = Options {
+            width: 40,
+            ..Default::default()
+        };
+        check(
+            "<div>@if(firstCondition&&secondCondition){<p>x</p>}</div>",
+            "<div>\n    @if (\n        firstCondition\n            && secondCondition\n    )\n    {\n        <p>x</p>\n    }\n</div>",
+            narrow,
+        );
+        check(
+            "@{ if(x)Foo();else{<p>x</p>} }",
+            "@{\n    if (x)\n        Foo();\n    else\n    {\n        <p>x</p>\n    }\n}",
+            Options::default(),
+        );
+        check(
+            "@try{<p>x</p>}catch(Exception e)when(e.X==1){<p>y</p>}finally{<p>z</p>}",
+            "@try\n{\n    <p>x</p>\n}\ncatch (Exception e) when (e.X == 1)\n{\n    <p>y</p>\n}\nfinally\n{\n    <p>z</p>\n}",
+            Options::default(),
+        );
+        check(
+            "@{ if(x){<p>x</p>}else // note\n{<p>y</p>} }",
+            "@{\n    if (x) {\n        <p>x</p>\n    }\n    else\n    // note\n    {\n        <p>y</p>\n    }\n}",
+            Options {
+                brace_new_line: false,
+                ..Default::default()
+            },
         );
     }
 
