@@ -37,17 +37,20 @@ const MATH: &[&str] = &[
     "log",
 ];
 
-/// Where the names of math functions start and end. Also finds them in strings and comments.
-fn math_functions(src: &str) -> impl Iterator<Item = (usize, usize)> {
-    src.match_indices('(').filter_map(|(open, _)| {
-        let before = &src[..open];
-        let start = before
-            .trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'))
-            .len();
-        MATH.iter()
-            .any(|m| m.eq_ignore_ascii_case(&src[start..open]))
-            .then_some((start, open))
-    })
+/// Where the parentheses of math functions open. Also finds them in strings and comments.
+fn math_functions(src: &str) -> impl Iterator<Item = usize> {
+    src.match_indices('(')
+        .map(|(open, _)| open)
+        .filter(|&open| {
+            let before = &src[..open];
+            let name = before
+                .trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'))
+                .len();
+            MATH.iter()
+            .any(|m| m.eq_ignore_ascii_case(&before[name..]))
+            // Part of another name, such as `math.round(` or `#{$a}min(`.
+            && !before[..name].ends_with(['.', '$', '@', '#', '}', '\\'])
+        })
 }
 
 /// The parentheses without a name in the math after `open`, or None if that has no end.
@@ -78,19 +81,23 @@ fn math_groups(src: &str, open: usize, scss: bool) -> Option<Vec<(usize, usize)>
                 i += 1;
             }
             b'}' if interpolations > 0 => interpolations -= 1,
-            b'{' | b'}' | b';' => return None,
+            b'{' | b'}' | b';' if parens.len() == 1 => return None,
             b'(' => {
                 let before = &src[..i];
                 let name = before
                     .trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '}'))
                     .len();
                 let name = &before[name..];
-                let bare = name.is_empty() || name == "-";
-                parens.push((i, bare && parens.last()?.1));
+                parens.push((i, name.is_empty() && parens.last()?.1));
                 if name.eq_ignore_ascii_case("url")
                     && !rest[1..].trim_start().starts_with(['"', '\''])
                 {
-                    i += rest.find(')')? - 1;
+                    let mut escaped = false;
+                    i += rest.find(|c| {
+                        let end = c == ')' && !escaped;
+                        escaped = c == '\\' && !escaped;
+                        end
+                    })? - 1;
                 }
             }
             b')' => {
@@ -125,9 +132,7 @@ fn name_parens(src: &str, scss: bool) -> Option<(String, &'static str)> {
         .into_iter()
         .find(|m| !src.contains(m))?;
     let mut groups: Vec<_> = math_functions(src)
-        // Part of another name, such as `math.round(` or `#{$a}min(`.
-        .filter(|&(start, _)| !src[..start].ends_with(['.', '$', '@', '#', '}', '\\']))
-        .filter_map(|(_, open)| math_groups(src, open, scss))
+        .filter_map(|open| math_groups(src, open, scss))
         .flatten()
         .filter(|&(start, end)| substitutes(&src[start..end]))
         .map(|(start, _)| start)
@@ -141,12 +146,18 @@ fn name_parens(src: &str, scss: bool) -> Option<(String, &'static str)> {
     (!groups.is_empty()).then_some((out, mark))
 }
 
+/// The parser never returns if the file ends inside a math function. It always takes a semicolon at
+/// the end of a file, and never inside math. The comment ends one that is still open.
+const END: &str = "\n/**/;";
+
+/// Reads a source that ends with `END`.
 fn parse_css<'s>(
-    src: &'s str,
+    source: &'s str,
     syntax: malva::Syntax,
 ) -> Result<(ast::Stylesheet<'s>, Vec<Comment<'s>>), String> {
+    let src = &source[..source.len() - END.len()];
     let mut comments = vec![];
-    let result = raffia::ParserBuilder::new(src)
+    let result = raffia::ParserBuilder::new(source)
         .syntax(syntax)
         .comments(&mut comments)
         .options(raffia::ParserOptions {
@@ -155,44 +166,31 @@ fn parse_css<'s>(
         })
         .build()
         .parse::<ast::Stylesheet>();
-    match result {
-        Ok(stylesheet) => Ok((stylesheet, comments)),
-        Err(e) => {
-            let before = &src[..e.span.start];
-            let line = before.matches('\n').count() + 1;
-            let col = before.len() - before.rfind('\n').map_or(0, |n| n + 1) + 1;
-            Err(malva::Error::Parser(e, line, col).to_string())
+    let (at, error) = match result {
+        Ok(mut stylesheet) => {
+            let last = stylesheet.statements.last();
+            if last.is_none_or(|s| s.span().end <= src.len()) {
+                comments.retain(|c| c.span.start < src.len());
+                if let Some(open) = comments.last_mut().filter(|c| c.span.end > src.len()) {
+                    open.content = &src[open.span.start + 2..];
+                    open.span.end = src.len();
+                }
+                stylesheet.span.end = src.len();
+                return Ok((stylesheet, comments));
+            }
+            (src.len(), "a parenthesis or bracket has no end".into())
         }
-    }
-}
-
-/// The parser never returns if a math function is still open at the end of the file.
-fn check_math(src: &str, syntax: malva::Syntax) -> Result<(), String> {
-    let mut renamed = src.to_owned();
-    let names: Vec<_> = math_functions(src).collect();
-    if names.is_empty() {
-        return Ok(());
-    }
-    for &(start, _) in &names {
-        renamed.replace_range(start..=start, "_");
-    }
-    // It has no trouble with other functions. If it reads those, only a value that it takes as
-    // it is can be open: that of a custom property at the end.
-    let (from, error) = match parse_css(&renamed, syntax) {
-        Ok((stylesheet, _)) => match stylesheet.statements.last() {
-            None | Some(ast::Statement::QualifiedRule(_)) => return Ok(()),
-            Some(last) => (last.span().start, "expected `)`".into()),
-        },
-        Err(e) => (0, e),
+        Err(e) => (e.span.start, e.kind.to_string()),
     };
-    let scss = syntax == malva::Syntax::Scss;
-    if names
-        .iter()
-        .any(|&(start, open)| start >= from && math_groups(src, open, scss).is_none())
-    {
-        return Err(error);
-    }
-    Ok(())
+    let before = &src[..at.min(src.len())];
+    let line = before.matches('\n').count() + 1;
+    let col = before.chars().rev().take_while(|&c| c != '\n').count() + 1;
+    let error = if at >= src.len() {
+        error.replace("found `;`", "found `<eof>`")
+    } else {
+        error
+    };
+    Err(format!("syntax error at line {line}, col {col}: {error}"))
 }
 
 /// The CSS printer moves a comment at the end of a value behind the semicolon. Tools such as RTLCSS
@@ -265,40 +263,6 @@ impl<'s> ValueComments<'s> {
                         }
                     }
                 }
-                Statement::SassVariableDeclaration(d) => {
-                    let value = match &mut d.value {
-                        ComponentValue::SassList(ast::SassList {
-                            elements,
-                            comma_spans: Some(commas),
-                            ..
-                        }) => {
-                            if commas.len() >= elements.len() {
-                                continue;
-                            }
-                            elements.last_mut().unwrap()
-                        }
-                        value => value,
-                    };
-                    let start = value.span().start;
-                    let words = self.take(value.span().end, d.span.end);
-                    let Some(end) = words.last().map(|w| w.span().end) else {
-                        continue;
-                    };
-                    let mut elements = vec![value.clone()];
-                    elements.extend(words);
-                    *value = ComponentValue::SassList(ast::SassList {
-                        elements,
-                        comma_spans: None,
-                        span: Span { start, end },
-                    });
-                    if let ComponentValue::SassList(list) = &mut d.value {
-                        list.span.end = end;
-                    }
-                    for flag in d.flags.iter_mut().filter(|f| f.span.start < end) {
-                        flag.span = Span { start: end, end };
-                    }
-                    d.span.end = d.span.end.max(end);
-                }
                 Statement::QualifiedRule(rule) => self.keep(&mut rule.block.statements),
                 Statement::KeyframeBlock(frame) => self.keep(&mut frame.block.statements),
                 Statement::AtRule(rule) => {
@@ -332,12 +296,15 @@ fn print_css(
     cfg: &malva::config::FormatOptions,
 ) -> Result<String, String> {
     let print = |src: &str| {
-        let (mut stylesheet, comments) = parse_css(src, syntax)?;
-        let directive = &cfg.language.ignore_file_comment_directive;
-        if comments
-            .first()
-            .is_some_and(|c| c.span.start == 0 && c.content.trim().starts_with(directive))
-        {
+        let source = format!("{src}{END}");
+        let src = &source[..src.len()];
+        let (mut stylesheet, comments) = parse_css(&source, syntax)?;
+        let ignored = comments.first().is_some_and(|c| {
+            let mut words = c.content.split_ascii_whitespace();
+            c.span.start == 0
+                && words.next() == Some(cfg.language.ignore_file_comment_directive.as_str())
+        });
+        if ignored {
             return Ok(src.to_owned());
         }
         let mut comments = ValueComments { src, comments };
@@ -351,7 +318,6 @@ fn print_css(
             cfg,
         ))
     };
-    check_math(src, syntax)?;
     let out = print(src)?;
     let parens = |s: &str| s.matches('(').count();
     if parens(&out) < parens(src)

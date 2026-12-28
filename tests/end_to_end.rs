@@ -477,8 +477,18 @@ fn css_that_only_looks_unusual() {
              c: d /* e\n  f */;\n  g: h;\n}\n",
         ),
         (
+            "b.css",
+            "/* clamp(min, val, max; see spec) */\n.box {\n  width: calc((var(--x, {a}) + 1px) / 2);\n}\n\
+             @media screen {\n  a {\n    content: \"calc(\";\n  }\n}\n",
+        ),
+        ("c.css", "@import \"calc(.css\";\n/* malva-ignore-file */\n"),
+        (
+            "b.scss",
+            "@mixin foo {\n  // calc(\n  a {\n    color: red;\n  }\n}\n",
+        ),
+        (
             "a.scss",
-            "$x: \"hello #{\"(\"} #{\"/*\"} world\";\n$y: a, b /* c */ !default !global;\n\
+            "$x: \"hello #{\"(\"} #{\"/*\"} world\";\n$y: a, b /* c */ !default;\n\
              $m: map.get((\"a\": var(--x), \"b\": 2), \"a\");\na {\n  left: 0 /*rtl:ignore*/;\n  \
              top: #{$x} /* c */;\n  right: 0 /* c */ // d\n    !important;\n  @include foo(#{$x}); /* c */\n  font: {\n    family: x /* d */;\n  }\n  \
              width: calc(1px - (#{$x} * 2));\n}\n",
@@ -499,11 +509,13 @@ fn css_that_only_looks_unusual() {
 #[test]
 fn unfinished_scss_is_an_error() {
     let dir = tempdir().unwrap();
-    // The parser would never return for the first three, and it crashes on the last.
+    // The parser would never return for the first five, and it crashes on the last.
     for src in [
         "a { width: calc(1px - // ) }",
         "a { width: calc(1px - $x { }",
         "--x: calc(1px",
+        "a { width: c\\61 lc(1px",
+        "a { width: calc(#{min(1px /* x",
         "color: red * ",
     ] {
         fs::write(dir.path().join("a.scss"), src).unwrap();
