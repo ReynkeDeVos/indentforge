@@ -481,7 +481,10 @@ impl<'a> Layout<'a> {
             let mut t = self.token(text, kind, parent, depth, n.start_byte());
             if t.text == "]"
                 && parent == "attribute_list"
-                && !matches!(outer, "parameter" | "type_parameter" | "lambda_expression")
+                && !matches!(
+                    outer,
+                    "parameter" | "receiver_parameter" | "type_parameter" | "lambda_expression"
+                )
             {
                 t.parent = "declaration_attribute";
             }
@@ -658,10 +661,9 @@ impl<'a> Layout<'a> {
                         t.wrap = Some(id);
                     }
                     list = None;
-                } else if matches!(
-                    previous,
-                    "(" | "[" | "{" | "," | ";" | "accessor_declaration"
-                ) {
+                } else if matches!(previous, "(" | "[" | "{" | "," | ";")
+                    || k == "accessor_declaration"
+                {
                     t.wrap = Some(id);
                 }
             } else if matches!(k, "." | "?") && chain(kind)
@@ -693,6 +695,7 @@ impl<'a> Layout<'a> {
                         kind,
                         "compilation_unit"
                             | "declaration_list"
+                            | "extension_body"
                             | "file_scoped_namespace_declaration"
                     ) && previous.ends_with("_declaration")
                         && k.ends_with("_declaration")
@@ -709,7 +712,7 @@ impl<'a> Layout<'a> {
                     || (previous == ":" && after_label)
                     || (kind == "switch_body" && k == "switch_section")
                     || (kind == "accessor_list" && expanded && k == "accessor_declaration")
-                    || (kind == "declaration_list"
+                    || (matches!(kind, "declaration_list" | "extension_body")
                         && previous.ends_with("_declaration")
                         && k.ends_with("_declaration"))
                 {
@@ -999,6 +1002,7 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
                 | "sizeof_expression"
                 | "default_expression"
                 | "checked_expression"
+                | "unsafe_expression"
                 | "constructor_constraint"
                 | "extension_declaration"
                 | "union_case_list"
@@ -1176,6 +1180,18 @@ mod tests {
             (
                 "class P{public string Name{[A]get;private set;}}",
                 "class P\n{\n    public string Name\n    {\n        [A]\n        get;\n        private set;\n    }\n}",
+            ),
+            (
+                "class P\n{\n    string A\n    {\n        get; // reads\n        set; // writes\n    }\n}",
+                "class P\n{\n    string A\n    {\n        get; // reads\n        set; // writes\n    }\n}",
+            ),
+            (
+                "class P{public string Name{get;/* why */private set=>field=Read(value,Mode.Trim);}}",
+                "class P\n{\n    public string Name\n    {\n        get; /* why */\n        private set => field = Read(value, Mode.Trim);\n    }\n}",
+            ),
+            (
+                "static class E{extension([NotNull]string s){public int A{get;}public int B{get;}public int C()=>1;public int D()=>unsafe(F());}}",
+                "static class E\n{\n    extension([NotNull] string s)\n    {\n        public int A { get; }\n        public int B { get; }\n\n        public int C() => 1;\n\n        public int D() => unsafe(F());\n    }\n}",
             ),
         ] {
             assert_eq!(stable(src, &o), expected);
