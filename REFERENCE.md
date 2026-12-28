@@ -250,7 +250,7 @@ A formatter update should never surprise you with a large diff. Indentforge foll
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
 
-### 0.4.0 (not released yet)
+### 0.4.0
 
 **Razor:** long `@(...)` expressions and C# in attributes wrap like other C#. `@code` blocks with markup inside, such as templates and `RenderTreeBuilder` methods, are now formatted. Before, one `@<p>` left the whole block as it was. Elements inside loose text are indented from their own line.
 

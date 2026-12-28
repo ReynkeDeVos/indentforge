@@ -148,14 +148,14 @@ Verify format on save with a temporary .razor file. Do not reformat my project.
 <details>
 <summary><strong>Visual Studio 18.11 LTS or newer</strong></summary>
 
-[Download the VSIX](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-visualstudio-0.3.0.vsix), close Visual Studio and open the file. Then turn on **Tools → Options → Indentforge → General → Format on save**, or run **Edit → Format with Indentforge**.
+[Download the VSIX](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-visualstudio-0.4.0.vsix), close Visual Studio and open the file. Then turn on **Tools → Options → Indentforge → General → Format on save**, or run **Edit → Format with Indentforge**.
 
 </details>
 
 <details>
 <summary><strong>Rider and IntelliJ IDEA 2026.3 or newer</strong></summary>
 
-[Download the plugin ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-jetbrains-0.3.0.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Then turn on **Settings → Tools → Actions on Save → Format with Indentforge**, or run **Tools → Format with Indentforge**.
+[Download the plugin ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-jetbrains-0.4.0.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Then turn on **Settings → Tools → Actions on Save → Format with Indentforge**, or run **Tools → Format with Indentforge**.
 
 </details>
 
@@ -166,15 +166,15 @@ Download the VSIX for your system, then open **Extensions → … → Install fr
 
 | | x64 | Arm64 |
 | --- | --- | --- |
-| Windows | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-arm64.vsix) |
-| macOS | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-arm64.vsix) |
-| Linux | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-arm64.vsix) |
-| Alpine containers | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-alpine-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-alpine-arm64.vsix) |
+| Windows | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-windows-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-windows-arm64.vsix) |
+| macOS | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-macos-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-macos-arm64.vsix) |
+| Linux | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-linux-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-linux-arm64.vsix) |
+| Alpine containers | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-alpine-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-alpine-arm64.vsix) |
 
 On macOS and Linux, this does the same.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- vscode
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.4.0/install.sh | sh -s -- vscode
 ```
 
 Choose **Format Document With… → Configure Default Formatter… → Indentforge** for each language. Turn on [Editor → Format On Save](editors/vscode/README.md).
@@ -185,7 +185,7 @@ Choose **Format Document With… → Configure Default Formatter… → Indentfo
 <summary><strong>Neovim 0.10+</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- nvim
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.4.0/install.sh | sh -s -- nvim
 ```
 
 Restart Neovim. Save a file or run `:Indentforge`. No plugin manager required. If you already use Conform, see the [manual setup](editors/README.md#neovim).
@@ -196,7 +196,7 @@ Restart Neovim. Save a file or run `:Indentforge`. No plugin manager required. I
 <summary><strong>LazyVim</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- lazyvim
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.4.0/install.sh | sh -s -- lazyvim
 ```
 
 Restart LazyVim and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. If autoformat is off, run `:lua vim.b.autoformat = true` for this buffer. Use `<leader>cf` for a manual pass. This uses LazyVim’s Conform setup. Skip the plain Neovim installer.
@@ -207,7 +207,7 @@ Restart LazyVim and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. If autoformat 
 <summary><strong>Zed</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- zed
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.4.0/install.sh | sh -s -- zed
 ```
 
 Restart Zed and save a file. Enable the [language extensions](editors/README.md#zed) you use. Razor files use HTML highlighting.
@@ -218,7 +218,7 @@ Restart Zed and save a file. Enable the [language extensions](editors/README.md#
 <summary><strong>Helix</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- helix
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.4.0/install.sh | sh -s -- helix
 ```
 
 Restart Helix and save a file or run `:format`. The built-in external formatter needs no plugin.
@@ -238,7 +238,7 @@ Files that were already clean are skipped the next time, which makes repeated ru
 <details>
 <summary><strong>Install as a .NET tool · needs the .NET 10 SDK or newer</strong></summary>
 
-[Download the `.nupkg` for your system](https://github.com/ReynkeDeVos/indentforge/releases/tag/v0.3.0) and `Indentforge.0.3.0.nupkg` into one folder.
+[Download the `.nupkg` for your system](https://github.com/ReynkeDeVos/indentforge/releases/tag/v0.4.0) and `Indentforge.0.4.0.nupkg` into one folder.
 
 ```sh
 dotnet new tool-manifest
@@ -275,7 +275,7 @@ brew install reynkedevos/indentforge/indentforge
 <summary><strong>Install with the shell script · macOS or Linux</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- cli
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.4.0/install.sh | sh -s -- cli
 ```
 
 Installs to `~/.local/bin`. Keep that directory on your PATH.
@@ -287,11 +287,11 @@ Installs to `~/.local/bin`. Keep that directory on your PATH.
 
 | | x64 | Arm64 |
 | --- | --- | --- |
-| Windows | [ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-x64.zip) | [ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-arm64.zip) |
-| macOS | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-arm64.tar.gz) |
-| Linux | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-arm64.tar.gz) |
+| Windows | [ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-windows-x64.zip) | [ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-windows-arm64.zip) |
+| macOS | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-macos-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-macos-arm64.tar.gz) |
+| Linux | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-linux-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-linux-arm64.tar.gz) |
 
-Extract `indentforge` into a directory on your PATH. To check that GitHub built the file from this repository, run `gh attestation verify FILE -R ReynkeDeVos/indentforge`. There are also [checksums](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/SHA256SUMS) and a [list of components](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge.cdx.json).
+Extract `indentforge` into a directory on your PATH. To check that GitHub built the file from this repository, run `gh attestation verify FILE -R ReynkeDeVos/indentforge`. There are also [checksums](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/SHA256SUMS) and a [list of components](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge.cdx.json).
 
 </details>
 
@@ -301,7 +301,7 @@ Extract `indentforge` into a directory on your PATH. To check that GitHub built 
 Requires stable Rust and a C compiler.
 
 ```sh
-cargo install --locked --git https://github.com/ReynkeDeVos/indentforge --tag v0.3.0
+cargo install --locked --git https://github.com/ReynkeDeVos/indentforge --tag v0.4.0
 ```
 
 </details>
