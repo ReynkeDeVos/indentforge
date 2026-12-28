@@ -212,7 +212,7 @@ razorforge format .   # Apply them
 razorforge check .    # CI exits 0 if clean, 1 for changes, 2 on error
 ```
 
-Checking a large project over and over, such as in a Git hook? `--cache FILE` skips files that were already clean and is about ten times faster. [When to use it and when not to](REFERENCE.md#cache).
+Files that were already clean are skipped the next time, which makes repeated runs at least ten times faster. `--no-cache` turns that off. Version 0.2.0 still needs `--cache FILE`. [How the cache works](REFERENCE.md#cache).
 
 <details>
 <summary><strong>Install with mise · Linux x64</strong></summary>
@@ -297,7 +297,7 @@ These timings use fresh processes on the same sources. In the first group, CShar
 | dotnet format whitespace, project mode | 5.37 s | no cache |
 | ReSharper CleanupCode 2026.3.2, always on | 45.7 s | 41.7 s |
 
-RazorForge only uses a cache when you pass `--cache`. [When that is worth it](REFERENCE.md#cache) · [How we measured](benchmarks/README.md#how-much-does-a-cache-help).
+After 0.2.0, RazorForge uses its cache by default too. [How it works](REFERENCE.md#cache) · [How we measured](benchmarks/README.md#how-much-does-a-cache-help).
 
 **Coverage** · We ran 0.1.5 twice on 29,215 files from MudBlazor, Orchard Core and ASP.NET Core. Only [two intentionally broken test files](benchmarks/remaining.md) raised errors. The second pass produced no further edits. [Test results and benchmark method](benchmarks/README.md).
 

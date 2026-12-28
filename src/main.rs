@@ -51,9 +51,12 @@ struct Cli {
     /// Limit parallel workers.
     #[arg(short = 'j', long, global = true)]
     jobs: Option<std::num::NonZeroUsize>,
-    /// Remember clean files in FILE and skip them while they and their settings stay the same.
+    /// Keep the list of clean files in FILE instead of your user cache directory.
     #[arg(long, global = true, value_name = "FILE")]
     cache: Option<PathBuf>,
+    /// Format every file again, even those that were already clean last time.
+    #[arg(long, global = true, conflicts_with = "cache")]
+    no_cache: bool,
     /// Only report errors in check mode.
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     quiet: bool,
@@ -266,7 +269,29 @@ fn ignore_file(dir: &Path) -> Result<Option<Gitignore>> {
     }
 }
 
+/// The cache for runs without --cache. None if there is no usable directory, as in some containers.
+fn default_cache() -> Option<(Cache, PathBuf)> {
+    let var = |name| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+    };
+    let dir = if cfg!(windows) {
+        var("LOCALAPPDATA")?
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Caches")
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| Some(var("HOME")?.join(".cache")))?
+    }
+    .join("razorforge");
+    fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("clean-files");
+    // Nobody chose this file, so a damaged one starts over instead of failing the run.
+    Some((Cache::load(&path).unwrap_or_default(), path))
+}
+
 /// Fingerprints of files that needed no changes.
+#[derive(Default)]
 struct Cache {
     known: HashSet<u64>,
     new: Mutex<HashSet<u64>>,
@@ -336,6 +361,11 @@ fn process(
     if args.stdin_filepath.is_some() && ignored(path, false, args.verbose, &mut HashMap::new())? {
         return Ok((!args.diff && !args.check).then(|| input.into_owned()));
     }
+    if args.verbose
+        && let Some(reason) = razorforge::preserved_reason(path, &input)
+    {
+        eprintln!("Preserved {} ({reason})", path.display());
+    }
     let settings = razorforge::settings(path, &input, args.width, configs)?;
     let entry = cache.zip(settings.as_ref()).and_then(|(cache, cfg)| {
         Some((cache, razorforge::fingerprint(path, &bytes, &input, cfg)?))
@@ -347,11 +377,6 @@ fn process(
         Some(cfg) => razorforge::format_with(path, &input, &cfg)?,
         None => input.clone().into_owned(),
     };
-    if args.verbose
-        && let Some(reason) = razorforge::preserved_reason(path, &input)
-    {
-        eprintln!("Preserved {} ({reason})", path.display());
-    }
     if !args.check && !args.write && !args.diff {
         return Ok(Some(output));
     }
@@ -489,7 +514,11 @@ fn run(mut args: Cli) -> Result<u8> {
         args.cache.is_none() || !print_source && args.stdin_filepath.is_none(),
         "--cache requires check, diff or format on files"
     );
-    let cache = args.cache.as_deref().map(Cache::load).transpose()?;
+    let cache = match &args.cache {
+        Some(path) => Some((Cache::load(path)?, path.clone())),
+        None if args.no_cache || print_source || args.stdin_filepath.is_some() => None,
+        None => default_cache(),
+    };
     let paths = match &args.stdin_filepath {
         Some(p) => vec![p.clone()],
         None => files(&args.paths, args.verbose)?,
@@ -501,7 +530,13 @@ fn run(mut args: Cli) -> Result<u8> {
     }
     let configs = razorforge::ConfigCache::default();
     let format_one = |path: &PathBuf| {
-        process(path, &args, cache.as_ref(), &configs).with_context(|| path.display().to_string())
+        process(
+            path,
+            &args,
+            cache.as_ref().map(|(cache, _)| cache),
+            &configs,
+        )
+        .with_context(|| path.display().to_string())
     };
     let results: Vec<_> = if paths.len() < 4 {
         paths.iter().map(format_one).enumerate().collect()
@@ -535,10 +570,12 @@ fn run(mut args: Cli) -> Result<u8> {
             Ok(None) => (),
         }
     }
-    if let (Some(cache), Some(path)) = (cache, &args.cache) {
-        cache
-            .save(path)
-            .with_context(|| path.display().to_string())?;
+    if let Some((cache, path)) = cache {
+        let saved = cache.save(&path);
+        // Losing the default cache only costs time on the next run.
+        if args.cache.is_some() {
+            saved.with_context(|| path.display().to_string())?;
+        }
     }
     if args.verbose {
         eprintln!("{} files in {:.2?}", paths.len(), start.elapsed());

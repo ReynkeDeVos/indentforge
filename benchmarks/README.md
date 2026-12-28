@@ -59,7 +59,7 @@ This test uses the same 682 C# sources. Each tool got its own project, which it 
 | dotnet format whitespace · project | 5,372 ms | 4,610–6,219 ms | none | |
 | JetBrains ReSharper CleanupCode 2026.3.2 | 45,654 ms | 44,153–53,406 ms | 41,670 ms | 40,435–47,670 ms |
 
-- **RazorForge** needs `--cache FILE`. Without it, every run does the full work.
+- **RazorForge** 0.2.0 needs `--cache FILE`. Later versions cache by default, and the scripts here pass `--no-cache` for the uncached runs. They no longer work with 0.2.0.
 - **CSharpier** caches by default for `format`. `--no-cache` turns that off. Its `check` command needs `--use-cache`.
 - **ReSharper** always writes caches. We emptied its data folder before each run for the first column and kept it for the second. The cached run was faster in all five rounds.
 - **dotnet format** 10.0.405 and **RazorFmt** 0.7.0 have no cache option. RazorFmt handles only Razor files, so it is not in this table.

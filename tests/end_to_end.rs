@@ -2,9 +2,17 @@ use razorforge::format;
 use std::{
     fs,
     io::Write,
+    path::Path,
     process::{Command, Stdio},
 };
 use tempfile::tempdir;
+
+/// Without the cache, so that tests neither read nor change the one of the current user.
+fn razorforge() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_razorforge"));
+    command.arg("--no-cache");
+    command
+}
 
 fn stable(name: &str, input: &str) -> String {
     let dir = tempdir().unwrap();
@@ -83,7 +91,7 @@ fn editorconfig_stdin_and_no_overwrite() {
     let name = "src/Space Name.cs";
     fs::write(root.join(name), "class Invalid{").unwrap();
     let format_buffer = || {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        let mut child = razorforge()
             .current_dir(root)
             .args(["--stdin-filepath", name])
             .stdin(Stdio::piped())
@@ -104,7 +112,7 @@ fn editorconfig_stdin_and_no_overwrite() {
     fs::write(root.join(".razorforgeignore"), "/src/*.cs\n").unwrap();
     assert_eq!(format_buffer(), b"class Demo{int x;}");
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        razorforge()
             .current_dir(root)
             .args(["--write", name])
             .status()
@@ -113,7 +121,7 @@ fn editorconfig_stdin_and_no_overwrite() {
     );
     fs::write(root.join("src/.razorforgeignore"), "!Space Name.cs\n").unwrap();
     assert_eq!(format_buffer(), b"class Demo {\r\n  int x;\r\n}");
-    let error = Command::new(env!("CARGO_BIN_EXE_razorforge"))
+    let error = razorforge()
         .current_dir(root)
         .args(["--write", name])
         .output()
@@ -135,13 +143,7 @@ fn explicit_paths_respect_razorforgeignore() {
     for path in ["Snapshots/Test.cs", "skip.cs", "keep.cs"] {
         fs::write(root.join(path), source).unwrap();
     }
-    let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
-            .current_dir(root)
-            .args(args)
-            .output()
-            .unwrap()
-    };
+    let run = |args: &[&str]| razorforge().current_dir(root).args(args).output().unwrap();
     let listed = run(&["list-files", "Snapshots", "skip.cs", "keep.cs"]);
     assert!(listed.status.success());
     assert_eq!(listed.stdout, b"keep.cs\n");
@@ -166,7 +168,7 @@ fn parent_paths_use_the_rules_of_their_real_directory() {
     fs::write(a.join(".editorconfig"), "root=true\n[*]\nindent_size=8\n").unwrap();
     fs::write(b.join(".editorconfig"), "root=true\n[*]\nindent_size=2\n").unwrap();
     fs::write(b.join("B.cs"), "class B{int x;}").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_razorforge"))
+    let output = razorforge()
         .current_dir(&a)
         .args(["format", "../b/B.cs"])
         .output()
@@ -185,7 +187,7 @@ fn cli_ci_contract() {
         fs::write(root.join(file), "class C{int x;}").unwrap();
     }
     let run = |mode| {
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        razorforge()
             .current_dir(root)
             .args([mode, "."])
             .output()
@@ -253,7 +255,7 @@ csharp_new_line_before_finally = false
 fn cli_commands() {
     let dir = tempdir().unwrap();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        razorforge()
             .current_dir(dir.path())
             .args(args)
             .output()
@@ -386,7 +388,7 @@ fn yaml_discovery_settings_and_no_overwrite() {
         fs::write(root.join(file), "jobs:\n  build:   true").unwrap();
     }
     let run = || {
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        razorforge()
             .current_dir(root)
             .args(["format", "."])
             .output()
@@ -431,7 +433,7 @@ fn layout_presets_work_in_both_languages() {
     ] {
         let dir = tempdir().unwrap();
         let init = || {
-            Command::new(env!("CARGO_BIN_EXE_razorforge"))
+            razorforge()
                 .current_dir(dir.path())
                 .args(["init", "--preset", preset])
                 .output()
@@ -530,7 +532,7 @@ fn utf16_disk_format_preserves_endianness_and_rejects_bad_units() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("Page.razor");
     let run = |cmd: &str| {
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        razorforge()
             .arg(cmd)
             .arg(&path)
             .output()
@@ -788,6 +790,54 @@ var c=3;"#,
             "{source}"
         );
     }
+}
+
+#[test]
+fn cache_is_on_by_default() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    let home = dir.path().join("home");
+    fs::create_dir_all(&root).unwrap();
+    let run_in = |home: &Path, args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_razorforge"));
+        command.current_dir(&root).args(args);
+        for name in ["XDG_CACHE_HOME", "LOCALAPPDATA", "HOME"] {
+            command.env(name, home);
+        }
+        command.stdin(Stdio::null()).output().unwrap()
+    };
+    let run = |args: &[&str]| run_in(&home, args);
+    let cache = if cfg!(target_os = "macos") {
+        home.join("Library/Caches/razorforge/clean-files")
+    } else {
+        home.join("razorforge/clean-files")
+    };
+    fs::write(root.join("A.cs"), "class A\n{\n    int x;\n}\n").unwrap();
+    fs::write(root.join("Empty.config"), "").unwrap();
+    // Nothing to remember when the result goes to stdout or the cache is off.
+    for args in [
+        &["A.cs"][..],
+        &["--stdin-filepath", "A.cs"],
+        &["check", "--no-cache"],
+    ] {
+        assert!(run(args).status.success(), "{args:?}");
+        assert!(!cache.exists(), "{args:?}");
+    }
+    assert!(run(&["check"]).status.success());
+    let first = fs::read(&cache).unwrap();
+    assert!(first.len() > 19);
+    // Skipped files are still reported as preserved.
+    let verbose = run(&["check", "--verbose"]);
+    assert!(String::from_utf8_lossy(&verbose.stderr).contains("Preserved"));
+    // A damaged cache starts over, and a missing directory only means no cache.
+    fs::write(&cache, "damaged").unwrap();
+    assert!(run(&["check"]).status.success());
+    assert_eq!(fs::read(&cache).unwrap().len(), first.len());
+    let blocked = root.join("A.cs");
+    assert!(run_in(&blocked, &["check"]).status.success());
+    // Both options together make no sense.
+    let both = run(&["check", "--no-cache", "--cache", "x"]);
+    assert_eq!(both.status.code(), Some(2));
 }
 
 #[test]
