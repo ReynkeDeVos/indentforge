@@ -25,6 +25,13 @@ panels = [
      {name: razor["batch"][key]["median_ms"]
       for name, key in [("RazorForge", "razorforge"), ("RazorFmt", "razorfmt")]}),
 ]
+# The fixed texts below rely on these facts. Update them together with the samples.
+assert all((name == "ReSharper CleanupCode") == (ms / 1000 > LIMIT)
+           for _, _, rows in panels for name, ms in rows.items()), "adjust LIMIT"
+assert project["dotnet-folder"]["median_ms"] < project["dotnet"]["median_ms"]
+assert cache["dotnet-folder"]["no_cache"]["median_ms"] < cache["dotnet"]["no_cache"]["median_ms"]
+assert {len(tool["samples_ms"]) for tool in project.values()} == {5}
+assert {len(tool["samples_ms"]) for tool in razor["batch"].values()} == {7}
 out = []
 
 

@@ -103,4 +103,4 @@ python3 "$RF/benchmarks/time_cache.py" MudBlazor razorforge csharpier dotnet dot
 python3 "$RF/benchmarks/time_cache.py" MudBlazor jetbrains > cache-jetbrains.json
 ```
 
-Merge the project and cache files into `project.json` and `cache.json`, then run `python3 benchmarks/chart.py` to redraw the chart.
+To redraw the chart, merge the two project files into `$RF/benchmarks/project.json` and the two cache files into `$RF/benchmarks/cache.json`. Copy `times.json` there too, set the RazorForge version in `chart.py` and run `python3 "$RF/benchmarks/chart.py"`. It needs `rsvg-convert` and the Inter font.
