@@ -16,20 +16,33 @@ struct Piece {
 
 /// None if there is no such markup or it cannot be formatted safely.
 pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
-    // Each level is laid out twice, so the limit also bounds the time.
-    if place.nesting >= 6
-        || src
-            .split(NAME)
-            .skip(1)
-            .any(|s| s.starts_with(|c: char| c.is_ascii_digit()))
-    {
+    let keep = Place {
+        keep: true,
+        ..place
+    };
+    let out = attempt(src, opts, keep)?;
+    if !crate::same_text(src, &out) {
         return None;
     }
-    let mut finder = Finder {
-        src: src.as_bytes(),
-        pieces: vec![],
-        level: 0,
-    };
+    if place.keep || !razor::has_embedded(src) {
+        return Some(out);
+    }
+    // The scripts are checked on their own.
+    attempt(src, opts, place)
+}
+
+/// Whether the code already has a name such as `__t1`.
+pub fn taken(src: &str, name: &str) -> bool {
+    let mut parts = src.split(name).skip(1);
+    parts.any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+fn attempt(src: &str, opts: &Options, place: Place) -> Option<String> {
+    // Each level is laid out twice, so the limit also bounds the time.
+    if place.nesting >= 6 || taken(src, NAME) {
+        return None;
+    }
+    let mut finder = Finder::new(src);
     finder.markup(0..src.len())?;
     let pieces = finder.pieces;
     if pieces.is_empty() {
@@ -46,6 +59,7 @@ pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
             depth,
             before: before + sign.len(),
             nesting: place.nesting + 1,
+            ..place
         };
         razor::format_at(text, opts, place).map(|s| format!("{sign}{s}"))
     };
@@ -98,16 +112,41 @@ pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
         rest = after;
     }
     out.push_str(rest);
-    crate::same_text(src, &out).then_some(out)
+    Some(out)
+}
+
+/// The end of a block such as `@if (x) { … } else { … }`.
+pub fn statement(src: &str, at: usize) -> Option<usize> {
+    let finder = Finder {
+        script: true,
+        ..Finder::new(src)
+    };
+    finder.statement(at)
+}
+
+/// The end of an opening tag, from anywhere before its attributes.
+pub fn opening(src: &str, at: usize) -> Option<usize> {
+    Finder::new(src).opening(at).map(|(end, _)| end)
 }
 
 struct Finder<'a> {
     src: &'a [u8],
     pieces: Vec<Piece>,
     level: usize,
+    /// `'` starts a string as in JavaScript.
+    script: bool,
 }
 
-impl Finder<'_> {
+impl<'a> Finder<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src: src.as_bytes(),
+            pieces: vec![],
+            level: 0,
+            script: false,
+        }
+    }
+
     fn at(&self, pos: usize, text: &str) -> bool {
         self.src[pos..].starts_with(text.as_bytes())
     }
@@ -336,6 +375,15 @@ impl Finder<'_> {
         if self.src[pos] == b'\'' {
             let escaped = self.src.get(pos + 1) == Some(&b'\\');
             let from = pos + 2 + usize::from(escaped);
+            if self.script {
+                let mut end = pos + 1;
+                while let Some(&c) = self.src.get(end).filter(|&&c| c != b'\n') {
+                    end += 1 + usize::from(c == b'\\');
+                    if c == b'\'' {
+                        return Some(end);
+                    }
+                }
+            }
             let found = self.src.iter().skip(from).take(8).position(|&c| c == b'\'');
             return Some(found.map_or(pos + 1, |n| from + n + 1));
         }

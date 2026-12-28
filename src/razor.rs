@@ -1,5 +1,6 @@
+use crate::embedded::{self, Language};
 use crate::inline_ignore::{Directive, InlineIgnore, directive};
-use crate::{Options, code_markup, csharp, web};
+use crate::{Options, code_markup, csharp};
 use std::ops::Range;
 use tree_sitter::{Node, Parser};
 
@@ -18,6 +19,12 @@ pub(crate) struct Place {
     pub before: usize,
     /// Levels of markup inside C# inside markup.
     pub nesting: usize,
+    /// Leave scripts and styles as written, so that nothing but whitespace changes.
+    pub keep: bool,
+}
+
+pub(crate) fn has_embedded(src: &str) -> bool {
+    src.contains("<script") || src.contains("<style")
 }
 
 pub(crate) fn format_at(src: &str, opts: &Options, place: Place) -> Result<String, String> {
@@ -28,11 +35,19 @@ pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<St
     match render(src, opts, place, false) {
         Ok(s) => Ok(s),
         Err(original) => {
-            let output = render(src, opts, place, true)?;
+            let keep = Place {
+                keep: true,
+                ..place
+            };
+            let output = render(src, opts, keep, true)?;
             if !crate::same_text(src, &output) {
                 return Err(original);
             }
-            Ok(output)
+            if place.keep || !has_embedded(src) {
+                return Ok(output);
+            }
+            // The scripts are checked on their own.
+            render(src, opts, place, true)
         }
     }
 }
@@ -284,6 +299,56 @@ fn protect(s: &mut [u8]) {
     }
 }
 
+/// The events of HTML elements that pages use as attributes.
+fn event(name: &str) -> bool {
+    const EVENTS: &str = " abort animationend animationiteration animationstart auxclick \
+        beforeinput beforeprint beforetoggle beforeunload blur cancel canplay canplaythrough \
+        change click close contextmenu copy cuechange cut dblclick drag dragend dragenter \
+        dragleave dragover dragstart drop durationchange emptied ended error focus focusin \
+        focusout formdata hashchange input invalid keydown keypress keyup languagechange load \
+        loadeddata loadedmetadata loadstart message mousedown mouseenter mouseleave mousemove \
+        mouseout mouseover mouseup offline online pagehide pageshow paste pause play playing \
+        pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover \
+        pointerup popstate progress ratechange reset resize scroll scrollend search seeked \
+        seeking select selectionchange selectstart stalled storage submit suspend timeupdate \
+        toggle touchcancel touchend touchmove touchstart transitionend unload volumechange \
+        waiting wheel ";
+    name.strip_prefix("on")
+        .is_some_and(|name| !name.contains(' ') && EVENTS.contains(&format!(" {name} ")))
+}
+
+/// What a script or style contains. None if that is not known or not supported.
+fn language(tag: &[String]) -> Option<Language> {
+    let css = match tag[0].as_str() {
+        "<style" => true,
+        "<script" => false,
+        _ => return None,
+    };
+    let mut language = if css { Language::Css } else { Language::Js };
+    for attribute in &tag[1..] {
+        let attribute = attribute.to_ascii_lowercase();
+        let (key, value) = attribute.split_once('=').unwrap_or((&attribute, ""));
+        let value = value.trim_matches(['\'', '"']);
+        match key {
+            "type" if css => (value == "text/css").then_some(())?,
+            "type" => {
+                language = match value {
+                    "" | "module" | "text/javascript" | "application/javascript" => Language::Js,
+                    "application/json" | "importmap" | "speculationrules" => Language::Json,
+                    _ if value.ends_with("+json") => Language::Json,
+                    _ => return None,
+                }
+            }
+            "language" if value == "javascript" => {}
+            "src" | "language" => return None,
+            // Could add any attribute, also a type.
+            _ if key.starts_with('@') => return None,
+            _ => {}
+        }
+    }
+    Some(language)
+}
+
 pub(crate) fn balanced(bytes: &[u8], start: usize, close: u8) -> Option<usize> {
     let mut depth = 1;
     let mut pos = start + 1;
@@ -332,6 +397,7 @@ fn render(src: &str, opts: &Options, place: Place, recover: bool) -> Result<Stri
         opts,
         level: 0,
         before: place.before,
+        keep: place.keep,
         recover,
     };
     let nodes = children(root);
@@ -467,6 +533,7 @@ struct Formatter<'a> {
     opts: &'a Options,
     level: usize,
     before: usize,
+    keep: bool,
     recover: bool,
 }
 
@@ -602,6 +669,9 @@ impl<'a> Formatter<'a> {
         };
         let raw = self.raw(n);
         match n.kind() {
+            "razor_comment" if self.recover && raw.starts_with('<') => {
+                Ok(self.protected(n, depth).unwrap_or_else(|| raw.into()))
+            }
             "razor_comment" if self.recover && raw.ends_with('}') => {
                 if let Some((head, body)) = raw[..raw.len() - 1].split_once('{')
                     && matches!(head.trim(), "@code" | "@functions" | "@")
@@ -773,25 +843,18 @@ impl<'a> Formatter<'a> {
         nodes: &[Node],
         end: &str,
         depth: usize,
-    ) -> (String, bool) {
-        let chunks = self.attributes(range.clone(), nodes, None);
-        let css = chunks[0] == "<style";
-        let pure = (css || chunks[0] == "<script")
-            && chunks[1..].iter().all(|attr| {
-                let attr = attr.to_ascii_lowercase();
-                let (key, value) = attr.split_once('=').unwrap_or((&attr, ""));
-                let value = value.trim_matches(['\'', '"']);
-                !attr.contains('@')
-                    && match key {
-                        "type" if css => value == "text/css",
-                        "type" => matches!(
-                            value,
-                            "module" | "text/javascript" | "application/javascript"
-                        ),
-                        "src" | "language" => false,
-                        _ => true,
-                    }
-            });
+    ) -> (String, Option<Language>) {
+        let mut chunks = self.attributes(range.clone(), nodes, None);
+        let code: Vec<_> = chunks[1..]
+            .iter()
+            .map(|chunk| self.code(&chunks[0], chunk))
+            .collect();
+        for (chunk, code) in chunks[1..].iter_mut().zip(&code) {
+            if let Some((name, parts)) = code {
+                *chunk = format!("{name}=\"{}\"", parts.join(" "));
+            }
+        }
+        let language = language(&chunks);
         let close = if end == "/>" { " />" } else { ">" };
         let width = self.opts.indent_width() * depth
             + if range.start == 0 { self.before } else { 0 }
@@ -800,11 +863,50 @@ impl<'a> Formatter<'a> {
             - 1
             + close.len();
         if !self.opts.wrap_attributes || width <= self.opts.width {
-            return (chunks.join(" ") + close, pure);
+            return (chunks.join(" ") + close, language);
         }
         // Each attribute has its own line now. Break the C# in those that are still too long.
-        let chunks = self.attributes(range, nodes, Some(depth + 1));
-        (chunks.join(&self.line(depth + 1)) + close, pure)
+        let mut wrapped = self.attributes(range, nodes, Some(depth + 1));
+        let room = self
+            .opts
+            .width
+            .saturating_sub(self.opts.indent_width() * (depth + 1));
+        for (i, code) in code.into_iter().enumerate() {
+            let Some((name, parts)) = code else {
+                continue;
+            };
+            let line = &chunks[i + 1];
+            let fits = line.chars().count() <= room;
+            if fits || name != "style" || parts.len() < 2 {
+                // The C# in a longer one has been wrapped.
+                if fits || !line.contains('@') {
+                    wrapped[i + 1] = line.clone();
+                }
+                continue;
+            }
+            let inner = self.line(depth + 2);
+            wrapped[i + 1] = format!(
+                "style=\"{inner}{}{}\"",
+                parts.join(&inner),
+                self.line(depth + 1)
+            );
+        }
+        let chunks = wrapped;
+        (chunks.join(&self.line(depth + 1)) + close, language)
+    }
+
+    /// The parts of `style="…"` or an event such as `onclick="…"`.
+    fn code(&self, tag: &str, attribute: &str) -> Option<(String, Vec<String>)> {
+        let (name, value) = attribute.split_once("=\"")?;
+        let language = if name == "style" {
+            Language::Css
+        } else if tag[1..].starts_with(|c: char| c.is_ascii_lowercase()) && event(name) {
+            Language::Js
+        } else {
+            return None;
+        };
+        let parts = embedded::attribute(value.strip_suffix('"')?, language, self.opts)?;
+        Some((name.to_owned(), parts))
     }
 
     fn attributes(&self, range: Range<usize>, nodes: &[Node], wrap: Option<usize>) -> Vec<String> {
@@ -874,6 +976,26 @@ impl<'a> Formatter<'a> {
         chunks
     }
 
+    /// The body of a script or style with the line breaks around it.
+    fn embedded(&self, body: &str, language: Option<Language>, depth: usize) -> String {
+        let language = language.filter(|_| !self.keep);
+        match language.and_then(|l| embedded::block(body, l, self.opts, depth + 1)) {
+            Some(code) => format!("\n{code}{}", self.line(depth)),
+            _ => body.into(),
+        }
+    }
+
+    /// A script or style that the recovery tree hides behind a comment.
+    fn protected(&self, n: Node, depth: usize) -> Option<String> {
+        let raw = self.raw(n);
+        let open = code_markup::opening(raw, raw.find(|c: char| !c.is_alphabetic() && c != '<')?)?;
+        let close = raw.rfind("</")?;
+        let tag = n.start_byte()..n.start_byte() + open - 1;
+        let language = language(&self.attributes(tag, &[], None));
+        let body = self.embedded(raw.get(open..close)?, language, depth);
+        Some(format!("{}{body}{}", &raw[..open], &raw[close..]))
+    }
+
     fn element(&self, n: Node, depth: usize) -> Result<String, String> {
         let raw = self.raw(n);
         let name = tag_name(raw);
@@ -882,7 +1004,7 @@ impl<'a> Formatter<'a> {
             return Ok(raw.into());
         };
         let open = nodes[i];
-        let (mut out, pure) = self.opening(
+        let (mut out, language) = self.opening(
             n.start_byte()..open.start_byte(),
             &nodes[..i],
             open.kind(),
@@ -909,18 +1031,7 @@ impl<'a> Formatter<'a> {
                 out.push_str(body)
             }
             "script" | "style" => {
-                if pure
-                    && !self.recover
-                    && !body.contains('@')
-                    && !body.trim().is_empty()
-                    && let Ok(code) = web::format(body, self.opts, depth + 1, name == "style")
-                {
-                    out.push('\n');
-                    out.push_str(&code);
-                    out.push_str(&self.line(depth));
-                } else {
-                    out.push_str(body);
-                }
+                out.push_str(&self.embedded(body, language, depth));
             }
             _ => {
                 let mut pos = range.start;
@@ -1324,8 +1435,6 @@ mod tests {
             "<p>  Hi <i>a</i><b>b</b> @name!  </p>",
             "<textarea>  a\n  b </textarea>",
             "<pre>  <b> a </b> \n   b</pre>",
-            "<script>const message = '@Name';</script>",
-            "<script type='application/json'> { \"a\": 2 } </script>",
             "<span title=\" @name  @other\">é 🚀</span>",
             "@preservewhitespace true\n<div><p> x </p></div>",
         ] {

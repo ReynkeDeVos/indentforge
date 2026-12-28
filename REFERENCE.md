@@ -115,7 +115,7 @@ The preferred width is 100 columns. Long calls and component attributes break ac
 | Files | Behavior |
 | --- | --- |
 | C# and scripts | Four spaces, Allman braces, wrapping for calls, parameters, initializers, chains and expressions. Parsed C# is checked again after changes for syntax and token preservation. |
-| Razor and CSHTML | Four spaces, HTML nesting and attribute wrapping, C# blocks, expressions, control flow and plain JS/CSS blocks. Mixed content and whitespace-sensitive regions receive conservative handling. |
+| Razor and CSHTML | Four spaces, HTML nesting and attribute wrapping, C# blocks, expressions, control flow and [inline JS, CSS and JSON](#inline-js-css-and-json). Mixed content and whitespace-sensitive regions receive conservative handling. |
 | XML, MSBuild and resources | Two spaces. Preserves namespace declarations, values, mixed content, CDATA and `xml:space="preserve"`. |
 | YAML and YML | Two spaces by default, even with a global tab preference. The formatter checks parsed values, tags, aliases and structure before writing. A final literal or folded block keeps the original trailing line breaks. |
 | HTML, CSS, SCSS, JS, TS, JSON and JSONC | Two spaces and LF. JavaScript and TypeScript prefer double quotes, semicolons, parentheses on arrow parameters and trailing commas in multiline lists. Common .NET appsettings files allow JSON comments. |
@@ -137,6 +137,24 @@ builder.Services
 ```
 
 The defaults follow [CSharpier](https://csharpier.com/docs/Configuration) and [Oxfmt](https://oxc.rs/docs/guide/usage/formatter/config-file-reference). Output can differ. The C# and Razor printers use Tree-sitter, XML uses roxmltree, YAML uses pretty_yaml and saphyr-parser, and the web printers use dprint, Malva and markup_fmt. See the [extension list](src/lib.rs) and [editor setup](editors/README.md).
+
+### Inline JS, CSS and JSON
+
+In `.razor` and `.cshtml` files, Indentforge formats these like standalone files, at the depth of the markup around them:
+
+- `<script>` with JavaScript, modules, JSON, JSON-LD, import maps and speculation rules
+- `<style>`
+- `style="..."` attributes, and events such as `onclick="..."`. Only their whitespace changes. A long `style` gets one declaration per line.
+
+Razor inside them stays exactly as written: `@Model.Id`, `@(...)`, `@if` blocks, `@* *@` comments and escapes such as `@@media`. Strings that contain Razor keep their quotes. Razor can print anything, so Indentforge never adds a semicolon or comma next to it in JavaScript.
+
+These stay as they are:
+
+- Code with syntax errors, and code where Razor stands for something that no name could, such as half a statement
+- The contents of `@if`, `@foreach` and `@{ }` blocks inside a script or style
+- Scripts of other types, such as templates or TypeScript, and scripts with both `src` and a body
+- `style` and event attributes with a `&` directly before a letter, a digit or `#`, as in `&quot;`, or with comments, template literals or C# over several lines
+- Everything inside `<svg>`
 
 ## Presets and sorting
 
@@ -196,7 +214,7 @@ The CLI assumes no project-defined C# symbols. If parsing fails, it can preserve
 
 Use `--verbose` to see which empty or command-argument `.config` files and `.Encoded.html` test snapshots with `HtmlEncode[[...]]` markers were preserved.
 
-This is an early release. Unsupported or incomplete syntax can fail formatting. Interpolated strings and conditional compilation sections can retain their original layout. Razor files with `@preservewhitespace true` skip layout changes. Ambiguous embedded scripts and styles can be preserved as written. Check rendered pages where whitespace matters. Editor buffers use UTF-8. Disk files can also use BOM-marked UTF-16 in either byte order. The CLI preserves that encoding on write. JSON files accept comments and trailing commas. Some mixed Razor constructs retain their internal formatting, such as `<text>` blocks whose content shares a line with the tags. See the [remaining project test failures](benchmarks/remaining.md). XML DTDs are unsupported. Atomic replacements preserve file permissions, but can change ownership and extended metadata.
+This is an early release. Unsupported or incomplete syntax can fail formatting. Interpolated strings and conditional compilation sections can retain their original layout. Razor files with `@preservewhitespace true` skip layout changes. Check rendered pages where whitespace matters. Editor buffers use UTF-8. Disk files can also use BOM-marked UTF-16 in either byte order. The CLI preserves that encoding on write. JSON files accept comments and trailing commas. Some mixed Razor constructs retain their internal formatting, such as `<text>` blocks whose content shares a line with the tags. See the [remaining project test failures](benchmarks/remaining.md). XML DTDs are unsupported. Atomic replacements preserve file permissions, but can change ownership and extended metadata.
 
 ## Versions and layout changes
 
@@ -264,6 +282,19 @@ Pin the version in your project so that every developer, editor and pipeline giv
 +    && customer.Orders.Count > 10
 +    && !order.IsBlocked
  )
+```
+
+**Inline JS and CSS:** scripts and styles that contain Razor are now formatted, and so are JSON scripts, `style` attributes and events such as `onclick`. See [what is covered](#inline-js-css-and-json).
+
+```diff
+ <script>
+-  const cart={id:@Model.Id,name:'@Model.Name'};
+-  @Html.Raw(Model.Setup)
++    const cart = { id: @Model.Id, name: '@Model.Name' };
++    @Html.Raw(Model.Setup)
+ </script>
+-<div style="color:red;width:@(width)%" onclick="open( 1,2 )"></div>
++<div style="color: red; width: @(width)%" onclick="open(1, 2)"></div>
 ```
 
 **Blank lines:** one between two properties stays. Before, Indentforge removed it.

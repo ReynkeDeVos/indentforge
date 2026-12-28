@@ -1,6 +1,7 @@
 mod code_markup;
 mod config;
 mod csharp;
+mod embedded;
 mod inline_ignore;
 mod razor;
 mod template;

@@ -621,6 +621,172 @@ fn markup_that_stays_as_written() {
 }
 
 #[test]
+fn inline_js_and_css() {
+    // Razor stays as written, whatever it stands for.
+    assert_eq!(
+        stable(
+            "Page.cshtml",
+            r#"<script nonce="@Nonce">
+const cart={id:@Model.Id,name:'@Model.Name',items:@Html.Raw(Json.Serialize(Model.Items)),n:@(x?1:2)};
+@if(Model.IsOpen){
+    <text>open(1);</text>
+}
+load("@Url.Action("Index","Home")",'__executed');
+@Html.Raw(Model.Setup)
+const text=`a
+  ${cart.id}`;
+</script>
+<style>
+a{color:@Color;width:@(W)px;height:@(H)%}
+@@media (max-width:100px){#@Id{margin:0}}
+</style>
+<script type="application/ld+json">{"id":@Model.Id,"name":"@Model.Name"}</script>"#
+        ),
+        r#"<script nonce="@Nonce">
+    const cart = {
+        id: @Model.Id,
+        name: '@Model.Name',
+        items: @Html.Raw(Json.Serialize(Model.Items)),
+        n: @(x?1:2)
+    };
+    @if(Model.IsOpen){
+        <text>open(1);</text>
+    }
+    load("@Url.Action("Index","Home")", "__executed");
+    @Html.Raw(Model.Setup)
+    const text = `a
+  ${cart.id}`;
+</script>
+<style>
+    a {
+        color: @Color;
+        width: @(W)px;
+        height: @(H)%;
+    }
+    @@media (max-width: 100px) {
+        #@Id {
+            margin: 0;
+        }
+    }
+</style>
+<script type="application/ld+json">
+    { "id": @Model.Id, "name": "@Model.Name" }
+</script>
+"#
+    );
+    // Attributes.
+    assert_eq!(
+        stable(
+            "Attributes.razor",
+            r#"<p style="color:red;width:@(w)px;@Extra" onclick="go( 1,'a' );return   false">a</p>
+<div style="color:red;width:@(w)px;height:@(h)%;background-color:blue;border:1px solid black" class="b"></div>"#
+        ),
+        r#"<p style="color: red; width: @(w)px; @Extra" onclick="go(1, 'a'); return false">a</p>
+<div
+    style="
+        color: red;
+        width: @(w)px;
+        height: @(h)%;
+        background-color: blue;
+        border: 1px solid black
+    "
+    class="b"></div>
+"#
+    );
+    // Also in markup inside C# and in files that need the recovery view.
+    let out = stable(
+        "Template.razor",
+        "<style>a{color:red}</style>\n@code{\nRenderFragment F=>@<div><script>go( 1 )</script></div>;\n}",
+    );
+    assert!(out.starts_with("<style>\n    a {\n"), "{out}");
+    assert!(out.contains("            go(1);\n"), "{out}");
+}
+
+#[test]
+fn nothing_is_added_next_to_inline_razor() {
+    // Razor can print `.then()`, `+ 2`, `, b: 2`, `{ }` or nothing at all.
+    for code in [
+        "load()\n@Rest",
+        "load() // note\n@Rest",
+        "load() @* note *@\n@Rest\ngo();",
+        "const x = 1\n@if (a) { <text>+ 2</text> }",
+        "const x = {\n    a: 1\n    @if (b) {\n        <text>, b: 2</text>\n    }\n};",
+        "const x = {\n    a: \"a long name that keeps this object literal on several lines of the script\",\n    @Rest\n};",
+        "if (ok)\n    @Action\nelse\n    other();",
+        "café\n@Rest",
+        "load() // note \n@Rest",
+        "i++\n@Rest",
+        "const x = @Rest\nconst y = @(a)\n    + 1;",
+        "const re = /abc/\n@Rest",
+        "function f() {\n    return\n    @Rest\n}",
+        // Several lines of Razor keep their place.
+        "load(\"@Url.Action(\n    \"Index\",\n    \"Home\"\n)\");",
+        "const s = \"@Name \\\n  end\";",
+        "@if (ok) {\n    var s = @$\"a\nb\";\n}",
+        "@if (ok) { <text>const u = 'https://example.com';</text> }\nconst a = `b }\n`; // `",
+    ] {
+        let out = stable("Next.cshtml", &format!("<script>\n{code}\n</script>"));
+        assert!(out.starts_with("<script>\n    "), "{out}");
+        assert!(
+            same_text(&out, &format!("<script>{code}</script>")),
+            "{out}"
+        );
+    }
+    let css = ".a { background: url(\"icon@@2x.png?v=@Version\"); }";
+    assert!(
+        stable("Escape.cshtml", &format!("<style>{css}</style>"))
+            .contains("url(\"icon@@2x.png?v=@Version\");")
+    );
+    let json =
+        "<script type=\"application/json\">\n    { \"id\": @(\n        Id\n    ) }\n</script>\n";
+    stable("Json.cshtml", json);
+    let path =
+        r#"<script type="application/json">{"path":"C:\\","name":"@Name","id":@Id}</script>"#;
+    let out = stable("Path.cshtml", path);
+    assert!(
+        out.contains(r#"{ "path": "C:\\", "name": "@Name", "id": @Id }"#),
+        "{out}"
+    );
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    let text = |s: &str| s.split_whitespace().collect::<String>();
+    text(a) == text(b)
+}
+
+#[test]
+fn inline_code_that_stays_as_written() {
+    for text in [
+        "<script>const a = ;</script>",
+        "<script>@Name (x)</script>",
+        "<script>const a=1 @Rest</script>",
+        "<style>a{width:10@*x*@px}</style>",
+        "<style>a{z-index:987650000;width:@(W)%}</style>",
+        "<p onclick=\"// a/\ngo(1)\">a</p>",
+        "<p onclick=\"go(@(a // b\n+ c))\">a</p>",
+        "<p onclick=\"go(`a;\n  b`)\">a</p>",
+        "<p once=\"a-b\">a</p>",
+        "<p onclick=\"go( 1 )\n@Rest\">a</p>",
+        "<p onclick=\"@Setup\ngo( 1 )\">a</p>",
+        "<script>\n@Setup\n/a/g.test( s );\n</script>",
+        "<script>\n@Setup\n`a`;\n</script>",
+        "<script type=\"application/json\">/* \" */ {\"a\": \"@Name\"}</script>",
+        "<script type=\"application/json\">{ 'a': '\"', \"b\": \"@Name\" }</script>",
+        "<script type=\"application/json\">\\\"a\" \"@Name\"</script>",
+        "<script type=\"text/x-template\"><b>{{ a }}</b></script>",
+        "<script lang=\"ts\" type=\"text/typescript\">let a:number=1</script>",
+        "<script type=\"@Type\">let a=1</script>",
+        "<script src=\"a.js\">let a=1</script>",
+        "<p style=\"background:url(&quot;a&quot;)\">a</p>",
+        "<p onclick=\"if(a){b()}\">a</p>",
+        "<p onclick=\"say(\\'a\\')\">a</p>",
+        "<Chart onRender=\"a( 1 )\" Style=\"color:red\" />",
+    ] {
+        assert_eq!(stable("Kept.razor", text).trim_end(), text);
+    }
+}
+
+#[test]
 fn long_razor_expressions_wrap() {
     assert_eq!(
         stable(
