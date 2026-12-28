@@ -118,6 +118,22 @@ The preferred width is 100 columns. Long calls and component attributes break ac
 | YAML and YML | Two spaces by default, even with a global tab preference. The formatter checks parsed values, tags, aliases and structure before writing. A final literal or folded block keeps the original trailing line breaks. |
 | HTML, CSS, SCSS, JS, TS, JSON and JSONC | Two spaces and LF. JavaScript and TypeScript prefer double quotes, semicolons, parentheses on arrow parameters and trailing commas in multiline lists. Common .NET appsettings files allow JSON comments. |
 
+A long chain breaks before each call. Properties before the first call stay with their object, and a lambda with a body in braces stays on the line of its call when it is the only argument.
+
+```csharp
+var names = _db.Orders
+    .Where(order => order.IsOpen && order.Total > minimumTotal && order.Region == region)
+    .Select(order => order.Customer.Name)
+    .ToList();
+
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy = null;
+    });
+```
+
 The defaults follow [CSharpier](https://csharpier.com/docs/Configuration) and [Oxfmt](https://oxc.rs/docs/guide/usage/formatter/config-file-reference). Output can differ. The C# and Razor printers use Tree-sitter, XML uses roxmltree, YAML uses pretty_yaml and saphyr-parser, and the web printers use dprint, Malva and markup_fmt. See the [extension list](src/lib.rs) and [editor setup](editors/README.md).
 
 ## Presets and sorting
