@@ -95,6 +95,13 @@ fn format_block(src: &str, language: Language, opts: &Options, depth: usize) -> 
 
 /// `style="…"` and `onclick="…"`. Only changes whitespace. Returns the declarations or statements.
 pub fn attribute(value: &str, language: Language, opts: &Options) -> Option<Vec<String>> {
+    let parts = format_attribute(value, language, opts)?;
+    let stable = !value.contains('@')
+        || format_attribute(&parts.join(" "), language, opts).as_ref() == Some(&parts);
+    stable.then_some(parts)
+}
+
+fn format_attribute(value: &str, language: Language, opts: &Options) -> Option<Vec<String>> {
     // `&quot;` contains a semicolon, and a space would end `&lt`.
     let entity = value
         .split('&')
@@ -191,7 +198,7 @@ fn mask(src: &str, language: Language, quote: char) -> Option<(String, Vec<Piece
         let mut chars = code.chars();
         while let Some(c) = chars.next() {
             match c {
-                '\\' => drop(chars.next()),
+                '\\' if in_string => drop(chars.next()),
                 '"' => in_string = !in_string,
                 _ => {}
             }
@@ -272,11 +279,12 @@ fn mask(src: &str, language: Language, quote: char) -> Option<(String, Vec<Piece
             }
         };
         while let Some(piece) = rest.next_if(|piece| piece.at < span.end) {
-            add(&out[pos..piece.at], &mut text);
+            add(out.get(pos..piece.at)?, &mut text);
             text.push_str(&piece.text);
             pos = piece.at + piece.name.len();
         }
-        add(&out[pos..span.end], &mut text);
+        // Invalid JSON can end a string inside a name.
+        add(out.get(pos..span.end)?, &mut text);
         masked.push_str(&out[last..span.start]);
         last = span.end;
         let name = wide(
