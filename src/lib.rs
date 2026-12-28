@@ -8,7 +8,7 @@ mod xml;
 mod yaml;
 
 use anyhow::{Result, bail};
-pub use config::Settings;
+pub use config::{ConfigCache, Settings};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
@@ -127,6 +127,7 @@ pub fn print_config(path: &Path, width: Option<usize>) -> Result<String> {
         lang,
         &decode(&bytes)?,
         width,
+        &ConfigCache::default(),
     )?)?)
 }
 
@@ -168,14 +169,19 @@ pub fn preserved_reason(path: &Path, source: &str) -> Option<&'static str> {
 }
 
 pub fn format(path: &Path, source: &str, width: Option<usize>) -> Result<String> {
-    match settings(path, source, width)? {
+    match settings(path, source, width, &ConfigCache::default())? {
         Some(cfg) => format_with(path, source, &cfg),
         None => Ok(source.to_owned()),
     }
 }
 
 /// The settings for a file. None if its contents are preserved.
-pub fn settings(path: &Path, source: &str, width: Option<usize>) -> Result<Option<Settings>> {
+pub fn settings(
+    path: &Path,
+    source: &str,
+    width: Option<usize>,
+    configs: &ConfigCache,
+) -> Result<Option<Settings>> {
     let ext = extension(path);
     let Some(lang) = language(&ext) else {
         bail!("unsupported file extension .{ext}")
@@ -188,7 +194,7 @@ pub fn settings(path: &Path, source: &str, width: Option<usize>) -> Result<Optio
     if preserved_reason(path, source).is_some() {
         return Ok(None);
     }
-    Settings::load(path, lang, source, width).map(Some)
+    Settings::load(path, lang, source, width, configs).map(Some)
 }
 
 /// Formats with settings from `settings`, which also rejects or preserves files.

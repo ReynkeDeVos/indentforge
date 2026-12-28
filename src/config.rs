@@ -1,6 +1,11 @@
 use crate::{Language, Options};
 use anyhow::{Result, anyhow, bail};
-use std::path::Path;
+use ec4rs::{ConfigFile, Properties, PropertiesSource, Section};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 #[derive(Hash, serde::Serialize)]
 pub struct Settings {
@@ -16,8 +21,9 @@ impl Settings {
         lang: Language,
         source: &str,
         width: Option<usize>,
+        configs: &ConfigCache,
     ) -> Result<Self> {
-        let mut props = ec4rs::properties_of(std::path::absolute(path)?)?;
+        let mut props = configs.properties(&std::path::absolute(path)?)?;
         props.use_fallbacks();
         for (_, value) in props.iter_mut() {
             if value.into_str().bytes().any(|b| b.is_ascii_uppercase()) {
@@ -115,5 +121,62 @@ impl Settings {
             bom,
             final_newline: flag("insert_final_newline", true),
         })
+    }
+}
+
+struct Parsed {
+    dir: PathBuf,
+    sections: Vec<Section>,
+}
+
+// The .editorconfig files for one directory, outermost first. None if one has an invalid section.
+type Chain = Option<Vec<Arc<Parsed>>>;
+
+/// The .editorconfig files read so far. Use a new one to see later changes.
+#[derive(Default)]
+pub struct ConfigCache(Mutex<HashMap<PathBuf, Chain>>);
+
+impl ConfigCache {
+    // Same result as ec4rs::properties_of, which reads and parses every file again on each call.
+    fn properties(&self, path: &Path) -> Result<Properties> {
+        let Some(files) = path.parent().and_then(|dir| self.chain(dir)) else {
+            // Let ec4rs report the file and line.
+            return Ok(ec4rs::properties_of(path)?);
+        };
+        let mut props = Properties::new();
+        for file in files {
+            let relative = path.strip_prefix(&file.dir).unwrap_or(path);
+            for section in &file.sections {
+                section.apply_to(&mut props, relative)?;
+            }
+        }
+        Ok(props)
+    }
+
+    fn chain(&self, dir: &Path) -> Chain {
+        if let Some(known) = self.0.lock().unwrap().get(dir) {
+            return known.clone();
+        }
+        let load = || {
+            // ec4rs also skips files it cannot open.
+            let own = ConfigFile::open(dir.join(".editorconfig")).ok();
+            let mut files = match dir.parent() {
+                Some(parent) if !own.as_ref().is_some_and(|f| f.reader.is_root) => {
+                    self.chain(parent)?
+                }
+                _ => Vec::new(),
+            };
+            if let Some(file) = own {
+                files.push(Arc::new(Parsed {
+                    dir: dir.to_owned(),
+                    sections: file.collect::<Result<_, _>>().ok()?,
+                }));
+            }
+            Some(files)
+        };
+        let files = load();
+        let mut known = self.0.lock().unwrap();
+        known.insert(dir.to_owned(), files.clone());
+        files
     }
 }
