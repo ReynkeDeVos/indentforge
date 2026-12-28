@@ -204,7 +204,7 @@ csharp_new_line_before_open_brace = all
 indentforge_wrap_attributes = true
 ```
 
-All languages read `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset` (UTF-8 BOM handling), `insert_final_newline` and `max_line_length` (10–1000000, or `off` for a high limit). JS, TS and CSS also read `quote_type = single`.
+All languages read `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset` (UTF-8 BOM handling), `insert_final_newline` and `max_line_length` (10–1000000, or `off` for a high limit). JS, TS, CSS and SCSS, also inside HTML and Razor, read `quote_type = single`.
 
 C# and Razor follow these [.NET formatting options](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/csharp-formatting-options):
 
@@ -340,7 +340,7 @@ Pin the version in your project so that every developer, editor and pipeline giv
 +    + token.Length;
 ```
 
-Smaller fixes: `new int[2,3]` becomes `new int[2, 3]`. Parentheses around `var(...)` in CSS `calc()` stay, because the value can depend on them. A CSS comment before a semicolon stays before it, so tools such as RTLCSS still see it with the right value.
+Smaller fixes: `new int[2,3]` becomes `new int[2, 3]`. Parentheses around `var(...)` in CSS `calc()` stay, because the value can depend on them. A CSS comment before a semicolon stays before it, so tools such as RTLCSS still see it with the right value. SCSS with an unclosed parenthesis is reported as an error. Before, Indentforge could hang.
 
 ### 0.3.0
 

@@ -598,7 +598,12 @@ impl<'a> Layout<'a> {
                 && !(previous == "else" && k == "if_statement");
             let index = self.tokens.len();
             let next = self.groups.len();
-            let context = if expanded && k == "{" && !own_line() {
+            let context = if kind == "labeled_statement"
+                && !after_label
+                && self.opts.label_indent == LabelIndent::FlushLeft
+            {
+                "flush_left"
+            } else if expanded && k == "{" && !own_line() {
                 "hugged"
             } else if expanded && matches!(k, "{" | "}") {
                 "expanded"
@@ -686,6 +691,7 @@ impl<'a> Layout<'a> {
                 .iter()
                 .rfind(|t| !t.comment())
                 .is_some_and(Token::operator);
+            let commented = index > 0 && self.tokens[index - 1].comment();
             let t = &mut self.tokens[index];
             if (k == "("
                 && !matches!(
@@ -733,6 +739,7 @@ impl<'a> Layout<'a> {
             } else if matches!(k, "." | "?") && chain(kind)
                 || t.operator() && !child.is_named() && !at_end
                 || at_end && operator && !t.comment() && !t.directive()
+                || at_end && t.operator() && commented
                 || kind == "query_expression" && k.ends_with("_clause") && index > start
             {
                 t.wrap = group;
@@ -964,7 +971,11 @@ impl<'a> Layout<'a> {
                 if gap == Gap::Blank {
                     out.push('\n')
                 }
-                let depth = t.depth + extra - usize::from(opening_brace);
+                let depth = if t.parent == "flush_left" {
+                    self.base
+                } else {
+                    t.depth + extra - usize::from(opening_brace)
+                };
                 for _ in 0..depth {
                     out.push_str(&opts.indent)
                 }
@@ -1103,13 +1114,14 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
     if a.generic() && matches!(x, "<" | ",") && matches!(y, "," | ">") {
         return Tight;
     }
-    if y == "," && o.space_before_comma {
-        return Space;
-    }
     let spaced = match (x, y) {
         (_, ";") => {
             b.parent == "for_statement"
-                && (o.space_before_for_semicolon || x == "(" && o.space_in_control_flow)
+                && if x == "(" {
+                    o.space_in_control_flow
+                } else {
+                    o.space_before_for_semicolon
+                }
         }
         (";", _) if a.parent == "for_statement" && !o.space_after_for_semicolon => false,
         (_, ".") => x != "?" && o.space_before_dot,
@@ -1119,7 +1131,9 @@ fn gap(a: &Token, b: &Token, between: &str, o: &Options) -> Gap {
         }
         (_, ":") if b.parent == "base_list" => o.space_before_base_colon,
         (":", _) if a.parent == "base_list" => o.space_after_base_colon,
-        (_, "," | "::" | "->") | ("::" | "->", _) => false,
+        ("[" | ",", ",") if b.parent == "implicit_array_creation_expression" => false,
+        (_, ",") => o.space_before_comma,
+        (_, "::" | "->") | ("::" | "->", _) => false,
         _ => return other_gap(a, b, o),
     };
     if spaced { Space } else { Tight }
@@ -1149,7 +1163,9 @@ fn other_gap(a: &Token, b: &Token, o: &Options) -> Gap {
         let parent = if x == "(" { a.parent } else { b.parent };
         let empty = (x, y) == ("(", ")");
         let space = match parent {
-            "argument_list" | "attribute_argument_list" if empty => o.space_in_empty_call,
+            "argument_list" | "attribute_argument_list" | "positional_pattern_clause" if empty => {
+                o.space_in_empty_call
+            }
             "parameter_list" | "lambda_expression" if empty => o.space_in_empty_declaration,
             _ if empty => false,
             "argument_list"
@@ -1160,7 +1176,7 @@ fn other_gap(a: &Token, b: &Token, o: &Options) -> Gap {
             "parameter_list" | "lambda_expression" => {
                 o.space_inside_declaration || o.space_in_other_parens
             }
-            "parenthesized_expression" => o.space_in_expressions,
+            "parenthesized_expression" | "parenthesized_pattern" => o.space_in_expressions,
             "cast_expression" => o.space_in_casts,
             _ if (if x == "(" { a } else { b }).control() => o.space_in_control_flow,
             _ => o.space_in_other_parens,
@@ -1169,12 +1185,10 @@ fn other_gap(a: &Token, b: &Token, o: &Options) -> Gap {
     }
     if x == "[" || y == "]" {
         let parent = if x == "[" { a.parent } else { b.parent };
-        let empty =
-            parent == "array_rank_specifier" && matches!(x, "[" | ",") && matches!(y, "]" | ",");
-        let space = if empty {
+        let space = if (x, y) == ("[", "]") {
             o.space_in_empty_brackets
         } else {
-            o.space_inside_brackets && parent != "attribute_list" && (x, y) != ("[", "]")
+            o.space_inside_brackets && parent != "attribute_list"
         };
         return if space { Space } else { Tight };
     }
@@ -1190,10 +1204,7 @@ fn other_gap(a: &Token, b: &Token, o: &Options) -> Gap {
                 | "implicit_stackalloc_expression"
         )
     {
-        return if o.space_before_brackets
-            && !b.parent.starts_with("implicit_")
-            && b.parent != "element_binding_expression"
-        {
+        return if o.space_before_brackets {
             Space
         } else {
             Tight
@@ -1207,12 +1218,13 @@ fn other_gap(a: &Token, b: &Token, o: &Options) -> Gap {
                 | "typeof_expression"
                 | "sizeof_expression"
                 | "default_expression"
+                | "positional_pattern_clause"
         ) && o.space_before_call)
             || (b.parent == "parameter_list" && o.space_before_declaration))
     {
         return Space;
     }
-    if y == "(" && b.control() {
+    if y == "(" && (b.control() || a.kind == "when") {
         return if o.space_after_keywords { Space } else { Tight };
     }
     if y == "("

@@ -366,6 +366,67 @@ fn editorconfig_values() {
         format("a.razor", spaces, "<p>@a.B(1)[0].C</p>\n<p>@(a.B(1))</p>"),
         "<p>@a.B(1)[0].C</p>\n<p>@(a .B (1))</p>\n"
     );
+    let blocks = "@try { <p>x</p> } catch (Exception e) { <p>y</p> } finally { <p>z</p> }";
+    assert_eq!(
+        format("a.razor", "csharp_new_line_before_catch = false", blocks),
+        "@try\n{\n    <p>x</p>\n} catch (Exception e)\n{\n    <p>y</p>\n}\nfinally\n{\n    <p>z</p>\n}\n"
+    );
+    let switch = "@switch (x)\n{\ncase 1:\n<p>a</p>\nbreak;\ncase 2:\n{ <p>b</p> }\nbreak;\n}";
+    assert_eq!(
+        format(
+            "a.razor",
+            "csharp_indent_switch_labels = false\ncsharp_indent_case_contents_when_block = false",
+            switch
+        ),
+        "@switch (x)\n{\ncase 1:\n    <p>a</p>\n    break;\ncase 2:\n{\n    <p>b</p>\n}\nbreak;\n}\n"
+    );
+    assert_eq!(
+        format("a.razor", "", switch),
+        "@switch (x)\n{\n    case 1:\n        <p>a</p>\n        break;\n    case 2:\n        {\n            <p>b</p>\n        }\n        break;\n}\n"
+    );
+    // The comment is gone before `tab` is replaced by `tab_width`.
+    assert_eq!(
+        format(
+            "a.cs",
+            "indent_size = tab # why\ntab_width = 2",
+            "class C { int x; }"
+        ),
+        "class C\n{\n  int x;\n}\n"
+    );
+    for (setting, src, expected) in [
+        (
+            "csharp_space_before_open_square_brackets = true\ncsharp_space_between_empty_square_brackets = true",
+            "int[] a = new[] { 1 }; var b = a?[0] is [];",
+            "int [ ] a = new [ ] { 1 };\nvar b = a? [0] is [ ];\n",
+        ),
+        (
+            "csharp_space_before_comma = true",
+            "int[,] a = new int[1, 2];",
+            "int[,] a = new int[1 , 2];\n",
+        ),
+        (
+            "csharp_space_before_semicolon_in_for_statement = true",
+            "for (; x < 3;) F();",
+            "for (; x < 3 ;)\n    F();\n",
+        ),
+        (
+            "dotnet_style_operator_placement_when_wrapping = end_of_line",
+            "var ok = first // why\n&& second;",
+            "var ok = first // why\n    &&\n    second;\n",
+        ),
+        (
+            "csharp_indent_labels = flush_left\nmax_line_length = 30",
+            "Run(firstArgument, x => { retry: goto retry; });",
+            "Run(\n    firstArgument,\n    x =>\n    {\nretry:\n        goto retry;\n    }\n);\n",
+        ),
+        (
+            "csharp_space_after_keywords_in_control_flow_statements = false\ncsharp_space_between_parentheses = expressions",
+            "var a = p is (A() or B()) ? 1 : when();",
+            "var a = p is ( A() or B() ) ? 1 : when();\n",
+        ),
+    ] {
+        assert_eq!(format("a.cs", setting, src), expected, "{setting}");
+    }
     // `!` and `==` would become `!=` and `=`.
     assert_eq!(
         format(
@@ -403,6 +464,48 @@ fn css_comments_stay_in_their_value() {
              top: 0 /* c */ !important;\n  --x: ; /* d */\n  content: \"/* s */\";\n}\nc {\n  color: red;\n  /* own */\n}\n"
         );
     }
+}
+
+#[test]
+fn unfinished_scss_is_an_error() {
+    let dir = tempdir().unwrap();
+    // The parser would never return for the first two, and it crashes on the third.
+    for src in [
+        "a { width: calc(1px - // ) }",
+        "a { width: calc(1px - $x { }",
+        "color: red * ",
+    ] {
+        fs::write(dir.path().join("a.scss"), src).unwrap();
+        fs::write(dir.path().join("b.css"), "a{background:url(//x.y/(z)}").unwrap();
+        fs::write(dir.path().join("c.css"), "a{background:url(//x.y/z)}").unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{src}");
+        assert_eq!(fs::read_to_string(dir.path().join("a.scss")).unwrap(), src);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("c.css")).unwrap(),
+            "a {\n  background: url(//x.y/z);\n}\n"
+        );
+    }
+}
+
+#[test]
+fn css_math_in_any_function() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("a.css");
+    let expected = "a {\n  --x: ★(1);\n  background: url(//a.b/c.png);\n  left: calc(1px - (VAR(--x)));\n  \
+                    top: round(nearest, 1px - (var(--x)), 1px);\n  right: calc(1px - (var(--x, url(//a.png))));\n}\n";
+    fs::write(&path, expected.replace(['\n', ' '], " ")).unwrap();
+    let output = indentforge()
+        .args(["format", "--no-cache"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
 
 #[test]

@@ -1141,20 +1141,27 @@ impl<'a> Formatter<'a> {
             }
         }
         out.push('{');
-        let body = self.body(&nodes[open + 1..close], depth + 1, members)?;
+        let inner = &nodes[open + 1..close];
+        let labels = inner
+            .iter()
+            .any(|n| matches!(n.kind(), "razor_switch_case" | "razor_switch_default"));
+        let indent = !labels || self.opts.indent_switch_labels;
+        let body = self.body(inner, depth + usize::from(indent), members)?;
         if !body.is_empty() {
             out.push('\n');
             out.push_str(&body);
         }
         out.push_str(&self.line(depth));
         out.push('}');
-        let sep = if self.opts.newline_before_else {
-            self.line(depth)
-        } else {
-            " ".into()
+        let sep = |newline: bool| {
+            if newline {
+                self.line(depth)
+            } else {
+                " ".into()
+            }
         };
         if n.kind() == "razor_do_while" {
-            out.push_str(&sep);
+            out.push_str(&sep(self.opts.newline_before_else));
             let tail = &self.src[nodes[close].end_byte()..n.end_byte()];
             out.push_str(&self.header(tail.trim_end_matches(';'), depth));
             out.push(';');
@@ -1169,7 +1176,9 @@ impl<'a> Formatter<'a> {
                 match next.kind() {
                     "block" => {} // Starts with its own separator.
                     "if_statement" => out.push(' '),
-                    _ => out.push_str(&sep),
+                    "razor_catch" => out.push_str(&sep(self.opts.newline_before_catch)),
+                    "razor_finally" => out.push_str(&sep(self.opts.newline_before_finally)),
+                    _ => out.push_str(&sep(self.opts.newline_before_else)),
                 }
                 out.push_str(&text);
             }
@@ -1189,7 +1198,12 @@ impl<'a> Formatter<'a> {
                     .ok_or("Missing switch label")?;
                 let label = self.src[n.start_byte()..parts[colon].start_byte()].trim_end();
                 lines.push(format!("{indent}{label}:"));
-                let case = self.body(&parts[colon + 1..], depth + 1, false)?;
+                let contents = &parts[colon + 1..];
+                let indent = match contents.iter().find(|n| n.kind() != "comment") {
+                    Some(n) if n.kind() == "block" => self.opts.indent_case_block,
+                    _ => self.opts.indent_case_contents,
+                };
+                let case = self.body(contents, depth + usize::from(indent), false)?;
                 if !case.is_empty() {
                     lines.push(case);
                 }
@@ -1213,7 +1227,9 @@ impl<'a> Formatter<'a> {
                         Err(error) if !members && (code.contains('<') || code.contains('@')) => {
                             for &stmt in &nodes[..end] {
                                 if statement_block(stmt) || stmt.kind() == "block" {
-                                    lines.push(format!("{indent}{}", self.node(stmt, depth)?));
+                                    // A block brings its own line break for the place after `)`.
+                                    let block = self.node(stmt, depth)?;
+                                    lines.push(format!("{indent}{}", block.trim_start()));
                                 } else {
                                     lines.push(
                                         csharp::block(self.raw(stmt), self.opts, depth, false)

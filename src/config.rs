@@ -24,7 +24,6 @@ impl Settings {
         configs: &ConfigCache,
     ) -> Result<Self> {
         let mut props = configs.properties(&crate::absolute(path)?)?;
-        props.use_fallbacks();
         for (key, value) in props.iter_mut() {
             let clean = clean(key, value.into_str());
             if clean.len() < value.into_str().len() {
@@ -34,6 +33,7 @@ impl Settings {
                 *value = value.to_lowercase();
             }
         }
+        props.use_fallbacks();
         let get = |key: &str| props.get_raw_for_key(key).filter_unset().into_option();
         let flag = |key: &str, default: bool| match get(key) {
             Some("true") => true,
@@ -200,7 +200,8 @@ fn braces(value: Option<&str>) -> Braces {
     let mut known = false;
     for kind in value.unwrap_or("all").split(',') {
         let on = match kind.trim() {
-            "none" | "local_functions" | "indexers" | "events" => {
+            "none" => return Braces::all(false),
+            "local_functions" | "indexers" | "events" => {
                 known = true;
                 continue;
             }

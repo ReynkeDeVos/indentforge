@@ -320,26 +320,31 @@ pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> 
     } else {
         text
     };
-    let rendered = match lang {
-        Language::Web
-            if matches!(ext.as_str(), "json" | "jsonc")
-                && template::applies(path, text, false)? =>
-        {
-            Ok(template::format(text, opts, false)?)
-        }
-        Language::CSharp => csharp::format(text, opts),
-        Language::Razor => razor::format(text, opts),
-        Language::Yaml => yaml::format(text, opts),
-        Language::Xml => xml::format(text, opts),
-        Language::Web => {
-            let syntax = match ext.as_str() {
-                "slnf" | "webmanifest" => "json",
-                "json" => "jsonc",
-                _ => &ext,
-            };
-            web::document(text, opts, syntax)
-        }
+    let render = || -> Result<Result<String, String>> {
+        Ok(match lang {
+            Language::Web
+                if matches!(ext.as_str(), "json" | "jsonc")
+                    && template::applies(path, text, false)? =>
+            {
+                Ok(template::format(text, opts, false)?)
+            }
+            Language::CSharp => csharp::format(text, opts),
+            Language::Razor => razor::format(text, opts),
+            Language::Yaml => yaml::format(text, opts),
+            Language::Xml => xml::format(text, opts),
+            Language::Web => {
+                let syntax = match ext.as_str() {
+                    "slnf" | "webmanifest" => "json",
+                    "json" => "jsonc",
+                    _ => &ext,
+                };
+                web::document(text, opts, syntax)
+            }
+        })
     };
+    // A crash in a parser is an error in this file. The other files still get formatted.
+    let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
+        .unwrap_or_else(|_| Ok(Err("the parser crashed on this file".into())))?;
     let mut result = match rendered {
         Ok(text) => text,
         Err(_) if lang == Language::Razor && template::applies(path, text, true)? => {
