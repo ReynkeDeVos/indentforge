@@ -57,12 +57,77 @@ struct Cli {
     /// Format every file again, even those that were already clean last time.
     #[arg(long, global = true, conflicts_with = "cache")]
     no_cache: bool,
+    /// How check reports files, for example as notes in a pull request.
+    #[arg(long, global = true, value_enum, default_value = "text")]
+    output_format: OutputFormat,
     /// Only report errors in check mode.
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     quiet: bool,
     /// Report file count and elapsed time on stderr.
     #[arg(short, long, global = true)]
     verbose: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum OutputFormat {
+    /// One path per line.
+    Text,
+    /// Annotations in GitHub Actions.
+    Github,
+    /// Issues in Azure Pipelines.
+    Azure,
+    /// A Code Quality report for GitLab.
+    Gitlab,
+}
+
+impl OutputFormat {
+    /// One finding. GitLab entries still need to be joined into a JSON array.
+    fn finding(self, path: &Path, line: usize, message: &str) -> String {
+        // CI services expect paths relative to the repository, with forward slashes.
+        // The real spelling also matches links and short Windows names.
+        let real = path.canonicalize().unwrap_or_else(|_| path.into());
+        let root = Path::new(".").canonicalize().unwrap_or_default();
+        let path = real.strip_prefix(root).unwrap_or(path);
+        let path = &path.to_string_lossy().replace('\\', "/");
+        let escape = |text: &str, pairs: &[(char, &str)]| {
+            text.chars().fold(String::new(), |mut out, c| {
+                match pairs.iter().find(|(from, _)| *from == c) {
+                    Some((_, to)) => out.push_str(to),
+                    None => out.push(c),
+                }
+                out
+            })
+        };
+        match self {
+            Self::Text => unreachable!(),
+            Self::Github => {
+                let data = [('%', "%25"), ('\r', "%0D"), ('\n', "%0A")];
+                let property = [&data[..], &[(':', "%3A"), (',', "%2C")]].concat();
+                format!(
+                    "::error file={},line={line},title=RazorForge::{}\n",
+                    escape(path, &property),
+                    escape(message, &data)
+                )
+            }
+            Self::Azure => {
+                let data = [('%', "%AZP25"), ('\r', "%0D"), ('\n', "%0A")];
+                let property = [&data[..], &[(';', "%3B"), (']', "%5D")]].concat();
+                format!(
+                    "##vso[task.logissue type=error;sourcepath={};linenumber={line}]{}\n",
+                    escape(path, &property),
+                    escape(message, &data)
+                )
+            }
+            Self::Gitlab => serde_json::json!({
+                "description": message,
+                "check_name": "razorforge",
+                "fingerprint": format!("razorforge:{path}"),
+                "severity": "minor",
+                "location": { "path": path, "lines": { "begin": line } },
+            })
+            .to_string(),
+        }
+    }
 }
 
 #[derive(Clone, clap::ValueEnum)]
@@ -416,8 +481,19 @@ fn process(
                 .header(&name, &name)
                 .to_string(),
         ))
-    } else {
+    } else if args.output_format == OutputFormat::Text {
         Ok(Some(format!("{}\n", path.display())))
+    } else {
+        let same = input
+            .split_inclusive('\n')
+            .zip(output.split_inclusive('\n'))
+            .take_while(|(a, b)| a == b);
+        let message = "Not formatted. Run `razorforge format` on this file.";
+        Ok(Some(args.output_format.finding(
+            path,
+            same.count() + 1,
+            message,
+        )))
     }
 }
 
@@ -497,6 +573,10 @@ fn run(mut args: Cli) -> Result<u8> {
         !args.quiet || args.check,
         "--quiet requires check or --check"
     );
+    ensure!(
+        args.output_format == OutputFormat::Text || args.check && !args.quiet,
+        "--output-format requires check without --quiet"
+    );
     if let Some(jobs) = args.jobs {
         rayon::ThreadPoolBuilder::new()
             .num_threads(jobs.get())
@@ -555,20 +635,34 @@ fn run(mut args: Cli) -> Result<u8> {
     };
     let mut status = 0;
     let mut stdout = io::stdout().lock();
-    for (_, result) in results {
+    let mut entries = Vec::new();
+    for (i, result) in results {
         match result {
             Err(e) => {
                 eprintln!("razorforge: {e:#}");
                 status = 2;
+                if args.output_format != OutputFormat::Text {
+                    let message = e.root_cause().to_string();
+                    entries.push(args.output_format.finding(&paths[i], 1, &message));
+                }
             }
             Ok(Some(s)) => {
-                stdout.write_all(s.as_bytes())?;
+                if args.output_format == OutputFormat::Text {
+                    stdout.write_all(s.as_bytes())?;
+                } else {
+                    entries.push(s);
+                }
                 if args.check || args.diff {
                     status = status.max(1);
                 }
             }
             Ok(None) => (),
         }
+    }
+    if args.output_format == OutputFormat::Gitlab {
+        writeln!(stdout, "[{}]", entries.join(",\n"))?;
+    } else {
+        stdout.write_all(entries.concat().as_bytes())?;
     }
     if let Some((cache, path)) = cache {
         let saved = cache.save(&path);
