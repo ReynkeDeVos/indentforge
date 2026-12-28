@@ -770,3 +770,56 @@ var c=3;"#,
         );
     }
 }
+
+#[test]
+fn cache_skips_only_unchanged_clean_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+            .current_dir(root)
+            .args(args)
+            .args(["--cache", "clean.cache"])
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    let entries = || fs::read(root.join("clean.cache")).map_or(0, |data| (data.len() - 19) / 8);
+    fs::write(root.join("A.cs"), "class A{int x;}").unwrap();
+    fs::write(root.join("B.cs"), "class B\n{\n    int x;\n}\n").unwrap();
+    assert_eq!(run(&["check"]), Some(1));
+    assert_eq!(entries(), 1);
+    assert_eq!(run(&["check"]), Some(1));
+    assert_eq!(run(&["format", "."]), Some(0));
+    assert_eq!(run(&["check"]), Some(0));
+    assert_eq!(entries(), 2);
+    assert_eq!(run(&["check"]), Some(0));
+    assert_eq!(entries(), 2);
+    // Settings, width and content each invalidate an entry.
+    assert_eq!(run(&["check", "--width", "10"]), Some(0));
+    assert_eq!(entries(), 4);
+    let config = root.join(".editorconfig");
+    fs::write(&config, "root=true\n[*.cs]\nindent_size=2\n").unwrap();
+    assert_eq!(run(&["check"]), Some(1));
+    fs::remove_file(&config).unwrap();
+    fs::write(root.join("B.cs"), "class B{").unwrap();
+    assert_eq!(run(&["check"]), Some(2));
+    // Preserved files stay clean even where the settings are invalid.
+    fs::remove_file(root.join("B.cs")).unwrap();
+    fs::write(root.join("Empty.config"), "").unwrap();
+    fs::write(&config, "root=true\n[*.config]\nindent_size=0\n").unwrap();
+    assert_eq!(run(&["check"]), Some(0));
+    // A mistyped path must not destroy a source file, and a bad one fails before any write.
+    let dirty = "class A{}";
+    fs::write(root.join("A.cs"), dirty).unwrap();
+    for cache in ["A.cs", "missing/clean.cache"] {
+        let status = Command::new(env!("CARGO_BIN_EXE_razorforge"))
+            .current_dir(root)
+            .args(["format", ".", "--cache", cache])
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(2));
+        assert_eq!(fs::read_to_string(root.join("A.cs")).unwrap(), dirty);
+    }
+}

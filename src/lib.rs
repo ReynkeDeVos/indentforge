@@ -8,9 +8,13 @@ mod xml;
 mod yaml;
 
 use anyhow::{Result, bail};
-use std::path::Path;
+pub use config::Settings;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    path::Path,
+};
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, Hash, serde::Serialize)]
 pub struct Options {
     pub width: usize,
     pub indent: String,
@@ -118,12 +122,24 @@ pub fn print_config(path: &Path, width: Option<usize>) -> Result<String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e.into()),
     };
-    Ok(serde_json::to_string_pretty(&config::Settings::load(
+    Ok(serde_json::to_string_pretty(&Settings::load(
         path,
         lang,
         &decode(&bytes)?,
         width,
     )?)?)
+}
+
+/// Identifies everything that decides how a file is formatted: this version, the filename, the
+/// resolved settings and the bytes on disk. None if files elsewhere decide too.
+pub fn fingerprint(path: &Path, bytes: &[u8], source: &str, cfg: &Settings) -> Option<u64> {
+    // Conditional templates depend on a template.json in a parent directory.
+    if language(&extension(path)) != Some(Language::CSharp) && source.contains("#if (") {
+        return None;
+    }
+    let mut hash = DefaultHasher::new();
+    (env!("CARGO_PKG_VERSION"), path.file_name(), cfg, bytes).hash(&mut hash);
+    Some(hash.finish())
 }
 
 /// Files with a supported suffix that contain another data format.
@@ -152,6 +168,14 @@ pub fn preserved_reason(path: &Path, source: &str) -> Option<&'static str> {
 }
 
 pub fn format(path: &Path, source: &str, width: Option<usize>) -> Result<String> {
+    match settings(path, source, width)? {
+        Some(cfg) => format_with(path, source, &cfg),
+        None => Ok(source.to_owned()),
+    }
+}
+
+/// The settings for a file. None if its contents are preserved.
+pub fn settings(path: &Path, source: &str, width: Option<usize>) -> Result<Option<Settings>> {
     let ext = extension(path);
     let Some(lang) = language(&ext) else {
         bail!("unsupported file extension .{ext}")
@@ -162,9 +186,17 @@ pub fn format(path: &Path, source: &str, width: Option<usize>) -> Result<String>
         bail!("expected UTF-8 text without NUL bytes")
     }
     if preserved_reason(path, source).is_some() {
-        return Ok(source.to_owned());
+        return Ok(None);
     }
-    let cfg = config::Settings::load(path, lang, source, width)?;
+    Settings::load(path, lang, source, width).map(Some)
+}
+
+/// Formats with settings from `settings`, which also rejects or preserves files.
+pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> {
+    let ext = extension(path);
+    let Some(lang) = language(&ext) else {
+        bail!("unsupported file extension .{ext}")
+    };
     let opts = &cfg.options;
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
     let normalized;

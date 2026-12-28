@@ -4,11 +4,12 @@ use ignore::{WalkBuilder, gitignore::Gitignore};
 use rayon::prelude::*;
 use similar::TextDiff;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Mutex,
 };
 
 #[derive(Parser)]
@@ -50,6 +51,9 @@ struct Cli {
     /// Limit parallel workers.
     #[arg(short = 'j', long, global = true)]
     jobs: Option<std::num::NonZeroUsize>,
+    /// Remember clean files in FILE and skip them while they and their settings stay the same.
+    #[arg(long, global = true, value_name = "FILE")]
+    cache: Option<PathBuf>,
     /// Only report errors in check mode.
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     quiet: bool,
@@ -262,7 +266,62 @@ fn ignore_file(dir: &Path) -> Result<Option<Gitignore>> {
     }
 }
 
-fn process(path: &Path, args: &Cli) -> Result<Option<String>> {
+/// Fingerprints of files that needed no changes.
+struct Cache {
+    known: HashSet<u64>,
+    new: Mutex<HashSet<u64>>,
+}
+
+impl Cache {
+    const HEADER: &[u8] = b"razorforge cache 1\n";
+
+    fn load(path: &Path) -> Result<Self> {
+        // Fail before formatting, not when the cache is saved.
+        ensure!(
+            std::path::absolute(path)?
+                .parent()
+                .is_some_and(Path::is_dir),
+            "no such directory for the cache: {}",
+            path.display()
+        );
+        let known = match fs::read(path) {
+            Ok(data) => {
+                // Never overwrite a file that something else wrote.
+                let entries = data
+                    .strip_prefix(Self::HEADER)
+                    .map(<[u8]>::as_chunks)
+                    .filter(|(_, rest)| rest.is_empty())
+                    .with_context(|| format!("not a RazorForge cache: {}", path.display()))?;
+                entries.0.iter().copied().map(u64::from_le_bytes).collect()
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => HashSet::new(),
+            Err(e) => return Err(e).with_context(|| path.display().to_string()),
+        };
+        let new = Mutex::default();
+        Ok(Self { known, new })
+    }
+
+    fn save(self, path: &Path) -> Result<()> {
+        let new = self.new.into_inner().unwrap();
+        if new.is_empty() {
+            return Ok(());
+        }
+        // Old versions of files stay in the list. Start over before it grows past 8 MB.
+        let mut entries = self.known;
+        if entries.len() >= 1_000_000 {
+            entries.clear();
+        }
+        entries.extend(new);
+        let mut data = Self::HEADER.to_vec();
+        data.extend(entries.iter().flat_map(|entry| entry.to_le_bytes()));
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(path))?;
+        file.write_all(&data)?;
+        file.persist(path)?;
+        Ok(())
+    }
+}
+
+fn process(path: &Path, args: &Cli, cache: Option<&Cache>) -> Result<Option<String>> {
     let bytes = if args.stdin_filepath.is_some() {
         io::read_to_string(io::stdin().lock())?.into_bytes()
     } else {
@@ -272,7 +331,17 @@ fn process(path: &Path, args: &Cli) -> Result<Option<String>> {
     if args.stdin_filepath.is_some() && ignored(path, false, args.verbose, &mut HashMap::new())? {
         return Ok((!args.diff && !args.check).then(|| input.into_owned()));
     }
-    let output = razorforge::format(path, &input, args.width)?;
+    let settings = razorforge::settings(path, &input, args.width)?;
+    let entry = cache.zip(settings.as_ref()).and_then(|(cache, cfg)| {
+        Some((cache, razorforge::fingerprint(path, &bytes, &input, cfg)?))
+    });
+    if entry.is_some_and(|(cache, entry)| cache.known.contains(&entry)) {
+        return Ok(None);
+    }
+    let output = match settings {
+        Some(cfg) => razorforge::format_with(path, &input, &cfg)?,
+        None => input.clone().into_owned(),
+    };
     if args.verbose
         && let Some(reason) = razorforge::preserved_reason(path, &input)
     {
@@ -288,6 +357,9 @@ fn process(path: &Path, args: &Cli) -> Result<Option<String>> {
         &output
     };
     if input == output {
+        if let Some((cache, entry)) = entry {
+            cache.new.lock().unwrap().insert(entry);
+        }
         return Ok(None);
     }
     if args.write {
@@ -408,6 +480,11 @@ fn run(mut args: Cli) -> Result<u8> {
     {
         bail!("choose --check, --diff or --write for multiple files or directories");
     }
+    ensure!(
+        args.cache.is_none() || !print_source && args.stdin_filepath.is_none(),
+        "--cache requires check, diff or format on files"
+    );
+    let cache = args.cache.as_deref().map(Cache::load).transpose()?;
     let paths = match &args.stdin_filepath {
         Some(p) => vec![p.clone()],
         None => files(&args.paths, args.verbose)?,
@@ -417,8 +494,9 @@ fn run(mut args: Cli) -> Result<u8> {
         io::stdout().write_all(razorforge::decode(&fs::read(&args.paths[0])?)?.as_bytes())?;
         return Ok(0);
     }
-    let format_one =
-        |path: &PathBuf| process(path, &args).with_context(|| path.display().to_string());
+    let format_one = |path: &PathBuf| {
+        process(path, &args, cache.as_ref()).with_context(|| path.display().to_string())
+    };
     let results: Vec<_> = if paths.len() < 4 {
         paths.iter().map(format_one).enumerate().collect()
     } else {
@@ -450,6 +528,11 @@ fn run(mut args: Cli) -> Result<u8> {
             }
             Ok(None) => (),
         }
+    }
+    if let (Some(cache), Some(path)) = (cache, &args.cache) {
+        cache
+            .save(path)
+            .with_context(|| path.display().to_string())?;
     }
     if args.verbose {
         eprintln!("{} files in {:.2?}", paths.len(), start.elapsed());

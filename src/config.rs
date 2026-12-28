@@ -2,7 +2,7 @@ use crate::{Language, Options};
 use anyhow::{Result, anyhow, bail};
 use std::path::Path;
 
-#[derive(serde::Serialize)]
+#[derive(Hash, serde::Serialize)]
 pub struct Settings {
     pub options: Options,
     pub eol: &'static str,
@@ -11,7 +11,12 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn load(path: &Path, lang: Language, source: &str, width: Option<usize>) -> Result<Self> {
+    pub(crate) fn load(
+        path: &Path,
+        lang: Language,
+        source: &str,
+        width: Option<usize>,
+    ) -> Result<Self> {
         let mut props = ec4rs::properties_of(std::path::absolute(path)?)?;
         props.use_fallbacks();
         for (_, value) in props.iter_mut() {
