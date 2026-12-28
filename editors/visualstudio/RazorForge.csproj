@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <!-- Without this the build tools only compile and pack nothing. -->
+    <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <!-- Otherwise text files from the libraries end up in the package. -->
+    <EnableContentIncludeInVsix>false</EnableContentIncludeInVsix>
+    <TargetVsixContainer Condition="'$(VsixPath)' != ''">$(VsixPath)</TargetVsixContainer>
+    <!-- Directory with windows-x64/razorforge.exe and windows-arm64/razorforge.exe. -->
+    <Binaries Condition="'$(Binaries)' == ''">../../target/dist/bin</Binaries>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The latest LTS of Visual Studio. Newer versions load the extension too. -->
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="18.11.1036" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="18.13.1091" PrivateAssets="all" />
+    <Reference Include="System.Design" />
+  </ItemGroup>
+  <ItemGroup>
+    <VSCTCompile Include="Commands.vsct" ResourceName="Menus.ctmenu" />
+    <None Remove="source.extension.vsixmanifest" />
+    <None Include="source.extension.vsixmanifest" SubType="Designer" />
+    <Content Include="$(Binaries)/windows-x64/razorforge.exe" Link="windows-x64/razorforge.exe" VSIXSubPath="windows-x64" IncludeInVSIX="true" />
+    <Content Include="$(Binaries)/windows-arm64/razorforge.exe" Link="windows-arm64/razorforge.exe" VSIXSubPath="windows-arm64" IncludeInVSIX="true" />
+    <Content Include="$(Binaries)/../razorforge-NOTICES.txt" Link="razorforge-NOTICES.txt" IncludeInVSIX="true" Condition="Exists('$(Binaries)/../razorforge-NOTICES.txt')" />
+    <Content Include="../../LICENSE" Link="LICENSE.txt" TargetPath="LICENSE.txt" IncludeInVSIX="true" />
+    <Content Include="../../docs/icon.png" Link="icon.png" IncludeInVSIX="true" />
+  </ItemGroup>
+</Project>

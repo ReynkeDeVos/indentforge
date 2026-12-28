@@ -216,9 +216,8 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --release --locked
 node --test editors/vscode/extension.test.js
-node editors/vscode/package.js
 ```
 
 The cache only notices a new version number, not a changed build. Pass `--no-cache` when you try out formatter changes on real files.
 
-Packaging needs Node and aube. Run it on each target platform. It copies the local release executable into a platform-specific VSIX without publishing it. The CLI and VSIX are build outputs and are excluded from Git.
+The [release workflow](.github/workflows/release.yml) builds the packages for all systems and tests them. [Build the editor extensions yourself](editors/README.md).

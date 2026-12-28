@@ -1,8 +1,23 @@
 # RazorForge in your editor
 
-The [quick installs](../README.md#set-up-your-editor) include a Linux x64 formatter. Use the instructions below for custom paths, existing configs or local builds.
+The [quick installs](../README.md#set-up-your-editor) include the formatter. Use the instructions below for custom paths, existing configs or local builds.
 
 Save-time fixes cover formatting, including spacing, indentation and wrapping. Use your language server for semantic code actions. Since 0.1.6, editor buffers and file watchers respect `.razorforgeignore`.
+
+## Visual Studio
+
+Needs Visual Studio 18.11 (the latest LTS) or newer, on x64 or Arm64. Close Visual Studio and open the VSIX to install it. It contains the formatter.
+
+- **Format on save:** turn on **Tools → Options → RazorForge → General → Format on save**. It is off at first and applies to all your solutions.
+- **Format now:** **Edit → Format with RazorForge**, or right-click in the editor. Assign a shortcut to `Edit.FormatWithRazorForge` under **Tools → Options → Environment → Keyboard**.
+
+Only lines that differ are replaced, so the caret and breakpoints stay where they are. If a file has a syntax error, it is saved as it is and the status bar shows the reason. Turn off a code cleanup profile that formats on save, otherwise both change the file.
+
+To build the extension on Windows, install the **Visual Studio extension development** workload. `BINARIES` is a folder with `windows-x64/razorforge.exe` and `windows-arm64/razorforge.exe`.
+
+```powershell
+editors/visualstudio/package.ps1 BINARIES OUTPUT_DIRECTORY
+```
 
 ## VS Code
 
@@ -10,16 +25,17 @@ Install the VSIX for the workspace host via **Extensions → … → Install fro
 
 See the [format-on-save example](vscode/README.md). VS Code chooses a default formatter by language, so enable it only for languages you want. The extension itself matches [file paths](https://code.visualstudio.com/api/references/document-selector). The built-in Razor mode uses `razor`. Microsoft’s [C# extension](https://github.com/dotnet/vscode-csharp/blob/main/package.json) calls both Razor extensions `aspnetcorerazor`. VS Code's [XML language](https://github.com/microsoft/vscode/blob/main/extensions/xml/package.json) covers most MSBuild files. For files classified as plain text, add a specific file association such as `"files.associations": { "*.resx": "xml" }`. Avoid assigning a default formatter for all plain text.
 
-To build a [platform-specific VSIX](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#platformspecific-extensions) from the repository root, use Node.js and aube on the same platform as the release build.
+To build a [platform-specific VSIX](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#platformspecific-extensions), use Node.js. This makes the one for Linux x64. Other platforms work the same way, with the folder names from [package.js](vscode/package.js).
 
 ```sh
-cargo build --release
-cd editors/vscode
-node --test extension.test.js
-node package.js
+cargo build --release --locked
+mkdir -p target/bin/linux-x64
+cp target/release/razorforge target/bin/linux-x64/
+node --test editors/vscode/extension.test.js
+node editors/vscode/package.js target/bin target
 ```
 
-The last command runs VSCE locally and writes a file such as `razorforge-0.2.0-linux-x64.vsix`. For a custom Cargo target directory, pass the path to the host's release binary as the first argument to `package.js`. It never publishes the package.
+The last command runs VSCE locally and writes a file such as `target/razorforge-0.2.0-linux-x64.vsix`. It never publishes the package.
 
 ## Manual CLI installation
 
@@ -66,11 +82,25 @@ The [built-in language list](https://github.com/helix-editor/helix/blob/25.07.1/
 
 ## IntelliJ IDEA and Rider
 
-For JetBrains 2026.3 on Linux x64, install the [plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.2.0/razorforge-jetbrains-0.2.0-linux-x64.zip) from disk. It registers a whole-file formatting service and **Tools → Format with RazorForge**. The plugin includes the formatter. To build locally, use JDK 25, run `cargo build --release --locked` and then `editors/jetbrains/package.sh /path/to/rider`. The ZIP is written to `target/`.
+The plugin needs a 2026.3 IDE or newer and contains the formatter for Windows, macOS and Linux, on x64 and Arm64. Install the ZIP with **Settings → Plugins → ⚙ → Install Plugin from Disk…**.
+
+- **Format on save:** turn on **Settings → Tools → Actions on Save → Format with RazorForge**. The setting applies to the current project.
+- **Format now:** **Tools → Format with RazorForge**. In IntelliJ IDEA, **Reformat Code** uses RazorForge too.
+
+Turn off **Reformat and Cleanup Code** (Rider) or **Reformat code** (IntelliJ IDEA) in the same list, otherwise both change the file.
+
+To build the plugin, use JDK 25 and an installed IDE. `BINARIES` is a folder such as `target/bin` from the VS Code section.
+
+```sh
+editors/jetbrains/package.sh /path/to/ide BINARIES OUTPUT_DIRECTORY
+editors/jetbrains/test/run.sh /path/to/intellij-idea OUTPUT_DIRECTORY/razorforge-jetbrains-0.2.0.zip
+```
+
+The second command saves real files in an IntelliJ IDEA without a window. Rider needs a license for that.
 
 ### File Watchers alternative
 
-With the standalone CLI on PATH, enable the File Watchers plugin. Open **Settings → Tools → File Watchers → [Import](https://www.jetbrains.com/help/rider/Settings_Tools_File_Watchers.html)** and select [razorforge.xml](jetbrains/razorforge.xml). It includes project watchers for C#, Razor and CSHTML. Enable the watchers you need. If the IDE groups both Razor extensions into the same file type, keep only one Razor watcher. Turn off overlapping cleanup or reformat-on-save actions. The watchers use the saved file on disk and ignore externally triggered changes.
+If you cannot install plugins from disk, use the standalone CLI. With it on PATH, enable the File Watchers plugin. Open **Settings → Tools → File Watchers → [Import](https://www.jetbrains.com/help/rider/Settings_Tools_File_Watchers.html)** and select [razorforge.xml](jetbrains/razorforge.xml). It includes project watchers for C#, Razor and CSHTML. Enable the watchers you need. If the IDE groups both Razor extensions into the same file type, keep only one Razor watcher. Turn off overlapping cleanup or reformat-on-save actions. The watchers use the saved file on disk and ignore externally triggered changes.
 
 ### Manual formatting for any supported file
 

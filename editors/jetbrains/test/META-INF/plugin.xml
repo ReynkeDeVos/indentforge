@@ -1,0 +1,11 @@
+<idea-plugin>
+  <id>dev.reynkedevos.razorforge.test</id>
+  <name>RazorForge test</name>
+  <version>1</version>
+  <vendor>ReynkeDeVos</vendor>
+  <idea-version since-build="263" />
+  <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <appStarter id="razorforge-test" implementation="dev.reynkedevos.razorforge.test.Starter" />
+  </extensions>
+</idea-plugin>

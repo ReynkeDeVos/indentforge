@@ -18,6 +18,7 @@ test("passes one literal path and the unsaved UTF-8 buffer, rejects failed or em
 case "$2" in
   fail) echo partial; echo diagnostic >&2; exit 1 ;;
   empty) exit 0 ;;
+  bom) printf '\uFEFF'; cat; exit 0 ;;
 esac
 echo "$2"
 cat
@@ -26,6 +27,7 @@ cat
   );
   const text = '@code { string name = "λ"; }\r\n';
   assert.equal(await format(command, file, text), file + "\n" + text);
+  assert.equal(await format(command, "bom", text), text);
   await assert.rejects(format(command, "fail", text), /diagnostic/);
   await assert.rejects(format(command, "empty", text), /empty output/);
 });
