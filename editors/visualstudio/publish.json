@@ -1,0 +1,10 @@
+{
+  "$schema": "http://json.schemastore.org/vsix-publish",
+  "categories": ["coding"],
+  "identity": { "internalName": "RazorForge" },
+  "overview": "README.md",
+  "priceCategory": "free",
+  "publisher": "razorforge",
+  "qna": false,
+  "repo": "https://github.com/ReynkeDeVos/razorforge"
+}

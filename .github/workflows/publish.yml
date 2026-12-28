@@ -1,0 +1,137 @@
+name: Publish
+
+# Sends a published release to the package sites. Each site stays off until its name is in the
+# repository variable PUBLISH, for example "nuget vscode". RELEASING.md explains the setup.
+# After a failure, use "Re-run failed jobs". To send an existing release to a site that was added
+# later: gh workflow run publish.yml --ref v0.3.0. Sites that already have the version skip it, only
+# the JetBrains job then fails, without harm.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+
+jobs:
+  files:
+    if: github.ref_type == 'tag' && github.event.release.prerelease != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Download the release and check that this repository built it
+        run: |
+          gh release download "$GITHUB_REF_NAME" -D release
+          (cd release && sha256sum -c SHA256SUMS)
+          for file in release/*.nupkg release/*.vsix release/*jetbrains*.zip; do
+            gh attestation verify "$file" -R "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"
+          done
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+
+  nuget:
+    if: contains(format(' {0} ', vars.PUBLISH), ' nuget ')
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push the packages, the one that points to the others last
+        run: |
+          for file in RazorForge.[a-z]*-*.nupkg RazorForge.[0-9]*.nupkg; do
+            dotnet nuget push "$file" --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key "$KEY"
+          done
+        env:
+          KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+
+  vscode:
+    if: contains(format(' {0} ', vars.PUBLISH), ' vscode ')
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - run: |
+          rm razorforge-visualstudio-*.vsix
+          npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath *.vsix
+
+  open-vsx:
+    if: contains(format(' {0} ', vars.PUBLISH), ' open-vsx ')
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - run: |
+          rm razorforge-visualstudio-*.vsix
+          npx --yes ovsx@1.5.0 publish --trusted-publishing --skip-duplicate --packagePath *.vsix
+
+  visual-studio:
+    if: contains(format(' {0} ', vars.PUBLISH), ' visual-studio ')
+    needs: files
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          & "$vs\VSSDK\VisualStudioIntegration\Tools\Bin\VsixPublisher.exe" publish -oidc `
+            -payload (Get-Item release/razorforge-visualstudio-*.vsix).FullName `
+            -publishManifest editors/visualstudio/publish.json
+          exit $LASTEXITCODE
+
+  jetbrains:
+    if: contains(format(' {0} ', vars.PUBLISH), ' jetbrains ')
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - run: |
+          curl --fail-with-body --header "Authorization: Bearer $TOKEN" \
+            -F xmlId=dev.reynkedevos.razorforge -F file=@"$(echo razorforge-jetbrains-*.zip)" \
+            https://plugins.jetbrains.com/api/updates/upload
+        env:
+          TOKEN: ${{ secrets.JETBRAINS_TOKEN }}
