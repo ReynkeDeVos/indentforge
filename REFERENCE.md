@@ -25,7 +25,7 @@ Check and diff exit with **0** for clean, **1** for changes and **2** for errors
 
 ## Cache
 
-RazorForge remembers which files were already clean and skips them the next time `check`, `diff` or `format` runs. This is on by default and makes repeated runs over the same project at least ten times faster. Version 0.2.0 still needs `--cache FILE` for it.
+RazorForge remembers which files were already clean and skips them the next time `check`, `diff` or `format` runs. This is on by default and makes repeated runs over the same project at least ten times faster.
 
 A file is formatted again when its content, name, resolved settings or the RazorForge version changes. You never need to clear the cache after editing `.editorconfig`. Files with conditional .NET template blocks are always formatted. Only files that need no change are remembered, so the first run after a large reformat still takes the full time.
 
@@ -200,13 +200,50 @@ This is an early release. Unsupported or incomplete syntax can fail formatting. 
 
 ## Versions and layout changes
 
-A formatter update should never surprise you with a large diff. RazorForge follows these rules after 0.2.0.
+A formatter update should never surprise you with a large diff. RazorForge follows these rules from 0.3.0 on.
 
 - **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The only exception is a fix for output that was broken.
 - **Minor releases**, such as 0.4.0, may change the layout. The release notes show each change with an example.
 - **From 1.0 on**, the layout changes at most once a year.
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
+
+### 0.3.0
+
+Method chains keep properties with their object and break before each call. A single lambda stays on the line of its call.
+
+```diff
+-var names = _db
+-    .Orders
++var names = _db.Orders
+     .Where(order => order.IsOpen && order.Total > minimumTotal)
+     .Select(order => order.Customer.Name)
+     .ToList();
+
+-services.Configure(
+-    options =>
+-    {
+-        options.Strict = true;
+-    }
+-);
++services.Configure(options =>
++{
++    options.Strict = true;
++});
+```
+
+Accessors go on their own lines once a property does not fit on one line.
+
+```diff
+ public string Name
+ {
+-    get; set => field = value ?? throw new ArgumentNullException();
++    get;
++    set => field = value ?? throw new ArgumentNullException();
+ }
+```
+
+Smaller fixes: `new JsonObject { ["name"] = 1 }` gets its missing space, and C# 14 and 15 `extension<T>(` and `union Pet(` lose a stray one.
 
 ## Development
 

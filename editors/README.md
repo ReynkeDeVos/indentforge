@@ -35,7 +35,7 @@ node --test editors/vscode/extension.test.js
 node editors/vscode/package.js target/bin target
 ```
 
-The last command runs VSCE locally and writes a file such as `target/razorforge-0.2.0-linux-x64.vsix`. It never publishes the package.
+The last command runs VSCE locally and writes a file such as `target/razorforge-0.3.0-linux-x64.vsix`. It never publishes the package.
 
 ## Manual CLI installation
 
@@ -93,7 +93,7 @@ To build the plugin, use JDK 25 and an installed IDE. `BINARIES` is a folder suc
 
 ```sh
 editors/jetbrains/package.sh /path/to/ide BINARIES OUTPUT_DIRECTORY
-editors/jetbrains/test/run.sh /path/to/intellij-idea OUTPUT_DIRECTORY/razorforge-jetbrains-0.2.0.zip
+editors/jetbrains/test/run.sh /path/to/intellij-idea OUTPUT_DIRECTORY/razorforge-jetbrains-0.3.0.zip
 ```
 
 The second command saves real files in an IntelliJ IDEA without a window. Rider needs a license for that.

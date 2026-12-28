@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install one release into user-owned paths. Never replace an editor config.
 set -eu
-version=0.2.0
+version=0.3.0
 base=${RAZORFORGE_DOWNLOADS:-https://github.com/ReynkeDeVos/razorforge/releases/download/v$version}
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 dir=${XDG_DATA_HOME:-"$HOME/.local/share"}/razorforge/$version
