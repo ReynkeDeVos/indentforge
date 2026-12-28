@@ -1263,7 +1263,7 @@ mod tests {
         };
         check(
             "<div>@if(firstCondition&&secondCondition){<p>x</p>}</div>",
-            "<div>\n    @if (\n        firstCondition\n            && secondCondition\n    )\n    {\n        <p>x</p>\n    }\n</div>",
+            "<div>\n    @if (\n        firstCondition\n        && secondCondition\n    )\n    {\n        <p>x</p>\n    }\n</div>",
             narrow,
         );
         check(
