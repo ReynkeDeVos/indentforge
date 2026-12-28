@@ -21,6 +21,8 @@ Use `--help` or `--version` to inspect the installed CLI. `format` (aliases `fmt
 
 Check and diff exit with **0** for clean, **1** for changes and **2** for errors. Standard input never writes to the named file. Independent files run in parallel. Each changed file is replaced separately, so a failed batch can still update other files. Preview the first run in a clean checkout.
 
+Add `--cache FILE` to `check`, `diff` or `format` to skip files that were already clean in an earlier run, such as `razorforge check . --cache .git/razorforge-cache` in a Git hook. A file is formatted again when its content, name, resolved settings or the RazorForge version changes. The cache holds only hashes, so you can delete it at any time or keep it between CI runs. It is off by default.
+
 ## Ignoring files
 
 Put one Git-style pattern per line in `.razorforgeignore`. For example, to skip snapshots and generated C# clients while keeping one client in the formatter’s scope, use
