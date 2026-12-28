@@ -19,6 +19,8 @@ razorforge --width 80 --stdin-filepath Pages/Counter.razor < Pages/Counter.razor
 
 Use `--help` or `--version` to inspect the installed CLI. `format` (aliases `fmt` and `write`) requires explicit paths. `check`, `diff` and `list-files` default to the current directory. Use `--jobs 4` to limit workers, `--verbose` for timing or `check --quiet` for errors only. The original modes `--check`, `--diff` and `--write` also work.
 
+`check --output-format github`, `azure` or `gitlab` marks unformatted files in a pull request. See the [pipeline examples](docs/adopting.md#6-check-pull-requests).
+
 Check and diff exit with **0** for clean, **1** for changes and **2** for errors. Standard input never writes to the named file. Independent files run in parallel. Each changed file is replaced separately, so a failed batch can still update other files. Preview the first run in a clean checkout.
 
 ## Cache

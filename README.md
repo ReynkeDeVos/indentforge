@@ -2,7 +2,7 @@
 
 **One formatter for C#, Razor and Blazor.** Save a `.razor` file and RazorForge wraps the component attributes and the C# inside `@code`. Move the method into a `.cs` file and it wraps the same way.
 
-[Editor setup](#set-up-your-editor) · [CLI and CI](#cli-and-ci) · [Benchmarks](#how-fast-is-it) · [Releases](https://github.com/ReynkeDeVos/razorforge/releases)
+[Editor setup](#set-up-your-editor) · [CLI and CI](#cli-and-ci) · [Switch a project](docs/adopting.md) · [Benchmarks](#how-fast-is-it) · [Releases](https://github.com/ReynkeDeVos/razorforge/releases)
 
 **Watch what changes on save.** Follow a Blazor click handler, inline CSS and a C# method as they reformat in place. Unmute for the keystrokes and original soundtrack.
 
