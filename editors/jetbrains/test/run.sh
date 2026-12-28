@@ -18,6 +18,6 @@ export IDEA_PROPERTIES="$tmp/idea.properties"
 unset DISPLAY WAYLAND_DISPLAY
 export HOME="$tmp/home" JAVA_TOOL_OPTIONS="-Djava.awt.headless=true -Duser.home=$tmp/home"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
-timeout 180 "$ide/bin/idea.sh" razorforge-test "$tmp/project" > "$tmp/output" 2>&1 || true
-grep -q 'RAZORFORGE TEST PASSED' "$tmp/output" || { tail -60 "$tmp/output"; grep -v STDOUT "$tmp/log/idea.log" | grep -A25 -E "SEVERE|WARN" | cut -c1-220 | tail -80; exit 1; }
+timeout 180 "$ide/bin/idea.sh" indentforge-test "$tmp/project" > "$tmp/output" 2>&1 || true
+grep -q 'INDENTFORGE TEST PASSED' "$tmp/output" || { tail -60 "$tmp/output"; grep -v STDOUT "$tmp/log/idea.log" | grep -A25 -E "SEVERE|WARN" | cut -c1-220 | tail -80; exit 1; }
 echo 'Format on save works.'

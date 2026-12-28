@@ -1,4 +1,4 @@
-package dev.reynkedevos.razorforge;
+package dev.reynkedevos.indentforge;
 
 import com.intellij.application.options.CodeStyle;
 import com.intellij.formatting.FormattingContext;
@@ -15,7 +15,7 @@ public final class FormatAction extends DumbAwareAction {
         var file = event.getData(CommonDataKeys.PSI_FILE);
         var editor = event.getData(CommonDataKeys.EDITOR);
         event.getPresentation().setEnabledAndVisible(file != null && editor != null && !editor.isViewer()
-            && file.isWritable() && FormattingService.EP_NAME.findExtensionOrFail(RazorForge.class).canFormat(file));
+            && file.isWritable() && FormattingService.EP_NAME.findExtensionOrFail(Indentforge.class).canFormat(file));
     }
 
     public void actionPerformed(AnActionEvent event) {
@@ -24,7 +24,7 @@ public final class FormatAction extends DumbAwareAction {
         if (file == null || editor == null || editor.isViewer() || !file.isWritable()) return;
         var doc = editor.getDocument();
         var context = FormattingContext.create(file, CodeStyle.getSettings(file));
-        FormattingService.EP_NAME.findExtensionOrFail(RazorForge.class).formatDocument(
+        FormattingService.EP_NAME.findExtensionOrFail(Indentforge.class).formatDocument(
             doc, List.of(TextRange.from(0, doc.getTextLength())), context, false, false);
     }
 }

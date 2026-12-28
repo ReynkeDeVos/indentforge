@@ -1,4 +1,4 @@
-use razorforge::format;
+use indentforge::format;
 use std::{
     fs,
     io::Write,
@@ -8,8 +8,8 @@ use std::{
 use tempfile::tempdir;
 
 /// Without the cache, so that tests neither read nor change the one of the current user.
-fn razorforge() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_razorforge"));
+fn indentforge() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_indentforge"));
     command.arg("--no-cache");
     command
 }
@@ -91,7 +91,7 @@ fn editorconfig_stdin_and_no_overwrite() {
     let name = "src/Space Name.cs";
     fs::write(root.join(name), "class Invalid{").unwrap();
     let format_buffer = || {
-        let mut child = razorforge()
+        let mut child = indentforge()
             .current_dir(root)
             .args(["--stdin-filepath", name])
             .stdin(Stdio::piped())
@@ -109,19 +109,19 @@ fn editorconfig_stdin_and_no_overwrite() {
         out.stdout
     };
     assert_eq!(format_buffer(), b"class Demo {\r\n  int x;\r\n}");
-    fs::write(root.join(".razorforgeignore"), "/src/*.cs\n").unwrap();
+    fs::write(root.join(".indentforgeignore"), "/src/*.cs\n").unwrap();
     assert_eq!(format_buffer(), b"class Demo{int x;}");
     assert!(
-        razorforge()
+        indentforge()
             .current_dir(root)
             .args(["--write", name])
             .status()
             .unwrap()
             .success()
     );
-    fs::write(root.join("src/.razorforgeignore"), "!Space Name.cs\n").unwrap();
+    fs::write(root.join("src/.indentforgeignore"), "!Space Name.cs\n").unwrap();
     assert_eq!(format_buffer(), b"class Demo {\r\n  int x;\r\n}");
-    let error = razorforge()
+    let error = indentforge()
         .current_dir(root)
         .args(["--write", name])
         .output()
@@ -134,16 +134,16 @@ fn editorconfig_stdin_and_no_overwrite() {
 }
 
 #[test]
-fn explicit_paths_respect_razorforgeignore() {
+fn explicit_paths_respect_indentforgeignore() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     fs::create_dir(root.join("Snapshots")).unwrap();
-    fs::write(root.join(".razorforgeignore"), "Snapshots/\n/skip.cs\n").unwrap();
+    fs::write(root.join(".indentforgeignore"), "Snapshots/\n/skip.cs\n").unwrap();
     let source = b"class C{int x;}";
     for path in ["Snapshots/Test.cs", "skip.cs", "keep.cs"] {
         fs::write(root.join(path), source).unwrap();
     }
-    let run = |args: &[&str]| razorforge().current_dir(root).args(args).output().unwrap();
+    let run = |args: &[&str]| indentforge().current_dir(root).args(args).output().unwrap();
     let listed = run(&["list-files", "Snapshots", "skip.cs", "keep.cs"]);
     assert!(listed.status.success());
     assert_eq!(listed.stdout, b"keep.cs\n");
@@ -164,11 +164,11 @@ fn parent_paths_use_the_rules_of_their_real_directory() {
     let (a, b) = (dir.path().join("a"), dir.path().join("b"));
     fs::create_dir(&a).unwrap();
     fs::create_dir(&b).unwrap();
-    fs::write(a.join(".razorforgeignore"), "*.cs\n").unwrap();
+    fs::write(a.join(".indentforgeignore"), "*.cs\n").unwrap();
     fs::write(a.join(".editorconfig"), "root=true\n[*]\nindent_size=8\n").unwrap();
     fs::write(b.join(".editorconfig"), "root=true\n[*]\nindent_size=2\n").unwrap();
     fs::write(b.join("B.cs"), "class B{int x;}").unwrap();
-    let output = razorforge()
+    let output = indentforge()
         .current_dir(&a)
         .args(["format", "../b/B.cs"])
         .output()
@@ -182,12 +182,12 @@ fn parent_paths_use_the_rules_of_their_real_directory() {
 fn cli_ci_contract() {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    fs::write(root.join(".razorforgeignore"), "skip.cs\n").unwrap();
+    fs::write(root.join(".indentforgeignore"), "skip.cs\n").unwrap();
     for file in ["skip.cs", "Auto.g.cs", "ok.cs"] {
         fs::write(root.join(file), "class C{int x;}").unwrap();
     }
     let run = |mode| {
-        razorforge()
+        indentforge()
             .current_dir(root)
             .args([mode, "."])
             .output()
@@ -255,7 +255,7 @@ csharp_new_line_before_finally = false
 fn cli_commands() {
     let dir = tempdir().unwrap();
     let run = |args: &[&str]| {
-        razorforge()
+        indentforge()
             .current_dir(dir.path())
             .args(args)
             .output()
@@ -296,7 +296,10 @@ fn dotnet_web_project_scope() {
         "App.vbproj",
         "Legacy.sln",
     ] {
-        assert!(!razorforge::supported(std::path::Path::new(name)), "{name}");
+        assert!(
+            !indentforge::supported(std::path::Path::new(name)),
+            "{name}"
+        );
     }
     for name in [
         "Example.slnf",
@@ -378,7 +381,7 @@ fn yaml_discovery_settings_and_no_overwrite() {
         "root=true\n[*.yml]\nindent_style=tab\nindent_size=4\nend_of_line=crlf\n",
     )
     .unwrap();
-    fs::write(root.join(".razorforgeignore"), "ignored.yml\n").unwrap();
+    fs::write(root.join(".indentforgeignore"), "ignored.yml\n").unwrap();
     for file in [
         ".github/workflows/build.yml",
         ".github/workflows/ignored.yml",
@@ -388,7 +391,7 @@ fn yaml_discovery_settings_and_no_overwrite() {
         fs::write(root.join(file), "jobs:\n  build:   true").unwrap();
     }
     let run = || {
-        razorforge()
+        indentforge()
             .current_dir(root)
             .args(["format", "."])
             .output()
@@ -433,7 +436,7 @@ fn layout_presets_work_in_both_languages() {
     ] {
         let dir = tempdir().unwrap();
         let init = || {
-            razorforge()
+            indentforge()
                 .current_dir(dir.path())
                 .args(["init", "--preset", preset])
                 .output()
@@ -456,7 +459,7 @@ fn sort_named_bindings_without_reordering_modules() {
     assert_eq!(stable("main.js", code), code);
     fs::write(
         dir.path().join(".editorconfig"),
-        "root=true\n[*.{ts,js}]\nrazorforge_sort_named_imports_exports=true\n",
+        "root=true\n[*.{ts,js}]\nindentforge_sort_named_imports_exports=true\n",
     )
     .unwrap();
     for file in ["main.ts", "main.js"] {
@@ -532,7 +535,7 @@ fn utf16_disk_format_preserves_endianness_and_rejects_bad_units() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("Page.razor");
     let run = |cmd: &str| {
-        razorforge()
+        indentforge()
             .arg(cmd)
             .arg(&path)
             .output()
@@ -676,7 +679,7 @@ fn inline_ignore_preserves_csharp_nodes_and_ranges() {
     let source = r#"// csharpier-ignore - copied verbatim
 class Raw   { int    x; }
 class Demo{
-// razorforge-ignore
+// indentforge-ignore
 [Attr] void  Keep( int a ){F( a );}
 void Run(){
 // csharpier-ignore
@@ -687,12 +690,12 @@ var o=new Demo{
     Long = 2,
 // csharpier-ignore-end
 B=3};
-// razorforge-ignore-start
-// razorforge-ignore-start
+// indentforge-ignore-start
+// indentforge-ignore-start
 Nested(  );
-// razorforge-ignore-end
+// indentforge-ignore-end
 X(   1 );  Y(  2 );
-// razorforge-ignore-end - resume
+// indentforge-ignore-end - resume
 Z(  3 );
 }}"#;
     let out = stable("Demo.cs", source);
@@ -710,7 +713,7 @@ Z(  3 );
     }
     let out = stable(
         "Demo.razor",
-        "@code {\n// razorforge-ignore\nint  a=1; int b=2;}",
+        "@code {\n// indentforge-ignore\nint  a=1; int b=2;}",
     );
     assert!(out.contains("int  a=1;\n    int b = 2;"), "{out}");
 }
@@ -719,9 +722,9 @@ Z(  3 );
 fn inline_ignore_preserves_xml_elements_and_ranges() {
     let source = r#"<Project><!-- csharpier-ignore - hand formatted -->
 <Target   Name="X"><Task    /></Target><ItemGroup>
-<!-- razorforge-ignore-start -->
+<!-- indentforge-ignore-start -->
 <A   />  <B   />
-<!-- razorforge-ignore-end --><C   /></ItemGroup></Project>"#;
+<!-- indentforge-ignore-end --><C   /></ItemGroup></Project>"#;
     let out = stable("App.csproj", source);
     assert!(out.contains(r#"<Target   Name="X"><Task    /></Target>"#));
     assert!(out.contains("<A   />  <B   />"));
@@ -732,7 +735,7 @@ fn inline_ignore_preserves_xml_elements_and_ranges() {
 fn inline_ignore_preserves_razor_markup() {
     let component = r#"<Widget   Value = "@(a+b)"><span   id = "k">@(x+y)</span></Widget>"#;
     let source = format!(
-        "@if(ok){{@* razorforge-ignore - preserve layout *@\n{component}<Next   Value = \"@(a+b)\"/>}}"
+        "@if(ok){{@* indentforge-ignore - preserve layout *@\n{component}<Next   Value = \"@(a+b)\"/>}}"
     );
     let out = stable("Page.razor", &source);
     assert!(out.contains(component), "{out}");
@@ -742,7 +745,7 @@ fn inline_ignore_preserves_razor_markup() {
     );
 
     for (start, end) in [
-        ("razorforge-ignore-start", "razorforge-ignore-end"),
+        ("indentforge-ignore-start", "indentforge-ignore-end"),
         ("@formatter:off", "@formatter:on"),
     ] {
         let range = format!("@* {start} *@\n  <i   id = \"a\">@(x+y)</i>  <b>two</b>\n@* {end} *@");
@@ -761,29 +764,29 @@ fn inline_ignore_only_matches_directives_and_keeps_validation() {
         "Demo.cs",
         r#"var s="// csharpier-ignore";
 var a=1;
-// razorforge-ignore this is prose
+// indentforge-ignore this is prose
 var b=2;
-/* // razorforge-ignore */
+/* // indentforge-ignore */
 var c=3;"#,
     );
     assert!(out.contains("a = 1;") && out.contains("b = 2;") && out.contains("c = 3;"));
     let markup = stable(
         "Page.razor",
-        "<!-- @* razorforge-ignore *@ -->@* razorforge-ignore in prose *@<Widget    />",
+        "<!-- @* indentforge-ignore *@ -->@* indentforge-ignore in prose *@<Widget    />",
     );
     assert!(markup.ends_with("<Widget />\n"), "{markup}");
     let dir = tempdir().unwrap();
     for (name, source) in [
-        ("Demo.cs", "// razorforge-ignore-start\nint x=1;"),
+        ("Demo.cs", "// indentforge-ignore-start\nint x=1;"),
         ("Demo.cs", "// csharpier-ignore\nclass Broken{"),
         ("App.xml", "<R><!-- csharpier-ignore-end --></R>"),
-        ("App.xml", "<R><!-- razorforge-ignore --><Bad></R>"),
-        ("Page.razor", "@* razorforge-ignore *@<div><b></i></div>"),
+        ("App.xml", "<R><!-- indentforge-ignore --><Bad></R>"),
+        ("Page.razor", "@* indentforge-ignore *@<div><b></i></div>"),
         (
             "Page.cshtml",
-            "<div>@* razorforge-ignore-start *@</div>@* razorforge-ignore-end *@",
+            "<div>@* indentforge-ignore-start *@</div>@* indentforge-ignore-end *@",
         ),
-        ("Page.razor", "@* razorforge-ignore-end *@"),
+        ("Page.razor", "@* indentforge-ignore-end *@"),
     ] {
         assert!(
             format(&dir.path().join(name), source, None).is_err(),
@@ -799,7 +802,7 @@ fn cache_is_on_by_default() {
     let home = dir.path().join("home");
     fs::create_dir_all(&root).unwrap();
     let run_in = |home: &Path, args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_razorforge"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_indentforge"));
         command.current_dir(&root).args(args);
         for name in ["XDG_CACHE_HOME", "LOCALAPPDATA", "HOME"] {
             command.env(name, home);
@@ -808,9 +811,9 @@ fn cache_is_on_by_default() {
     };
     let run = |args: &[&str]| run_in(&home, args);
     let cache = if cfg!(target_os = "macos") {
-        home.join("Library/Caches/razorforge/clean-files")
+        home.join("Library/Caches/indentforge/clean-files")
     } else {
-        home.join("razorforge/clean-files")
+        home.join("indentforge/clean-files")
     };
     fs::write(root.join("A.cs"), "class A\n{\n    int x;\n}\n").unwrap();
     // Nothing to remember when the result goes to stdout or the cache is off.
@@ -841,7 +844,7 @@ fn cache_skips_only_unchanged_clean_files() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        Command::new(env!("CARGO_BIN_EXE_indentforge"))
             .current_dir(root)
             .args(args)
             .args(["--cache", "clean.cache"])
@@ -879,7 +882,7 @@ fn cache_skips_only_unchanged_clean_files() {
     let dirty = "class A{}";
     fs::write(root.join("A.cs"), dirty).unwrap();
     for cache in ["A.cs", "missing/clean.cache"] {
-        let status = Command::new(env!("CARGO_BIN_EXE_razorforge"))
+        let status = Command::new(env!("CARGO_BIN_EXE_indentforge"))
             .current_dir(root)
             .args(["format", ".", "--cache", cache])
             .status()
@@ -912,19 +915,19 @@ fn ci_reports() {
     fs::write(root.join("src/B;].cs"), "class B{").unwrap();
     fs::write(root.join("Clean.cs"), "class C\n{\n}\n").unwrap();
     let run = |args: &[&str]| {
-        let output = razorforge().current_dir(root).args(args).output().unwrap();
+        let output = indentforge().current_dir(root).args(args).output().unwrap();
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
         )
     };
     let report = |format| run(&["check", ".", "--output-format", format]);
-    let hint = "Not formatted. Run `razorforge format` on this file.";
+    let hint = "Not formatted. Run `indentforge format` on this file.";
     let (code, github) = report("github");
     assert_eq!(code, Some(2));
-    let first = format!("::error file=src/A%2C1%25.cs,line=3,title=RazorForge::{hint}\n");
+    let first = format!("::error file=src/A%2C1%25.cs,line=3,title=Indentforge::{hint}\n");
     assert!(github.starts_with(&first), "{github}");
-    assert!(github.contains("::error file=src/B;].cs,line=1,title=RazorForge::invalid C#"));
+    assert!(github.contains("::error file=src/B;].cs,line=1,title=Indentforge::invalid C#"));
     let (_, azure) = report("azure");
     let prefix = "##vso[task.logissue type=error;sourcepath=src/";
     assert!(azure.starts_with(&format!("{prefix}A,1%AZP25.cs;linenumber=3]{hint}\n")));
@@ -935,7 +938,7 @@ fn ci_reports() {
     assert_eq!(entries[0]["location"]["path"], "src/A,1%.cs");
     assert_eq!(entries[0]["location"]["lines"]["begin"], 3);
     assert_eq!(entries[0]["description"], hint);
-    assert_eq!(entries[0]["check_name"], "razorforge");
+    assert_eq!(entries[0]["check_name"], "indentforge");
     assert_eq!(entries[0]["severity"], "minor");
     assert_ne!(entries[0]["fingerprint"], entries[1]["fingerprint"]);
     // A missing final newline is on the last line. CI passes absolute paths too.

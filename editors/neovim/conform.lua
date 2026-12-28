@@ -5,8 +5,8 @@ local supported = vim.split(
 
 require("conform").setup({
   formatters = {
-    razorforge = {
-      command = "razorforge",
+    indentforge = {
+      command = "indentforge",
       args = { "--stdin-filepath", "$FILENAME" },
       stdin = true,
     },
@@ -15,7 +15,7 @@ require("conform").setup({
     -- Some .NET extensions have no filetype, while XML covers unrelated files too.
     ["*"] = function(bufnr)
       local ext = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":e")
-      return vim.tbl_contains(supported, ext:lower()) and { "razorforge" } or {}
+      return vim.tbl_contains(supported, ext:lower()) and { "indentforge" } or {}
     end,
   },
   format_on_save = { timeout_ms = 2000, lsp_format = "never" },

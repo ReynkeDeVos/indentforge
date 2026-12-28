@@ -54,7 +54,7 @@ jobs:
       - name: Collect the binary
         run: |
           mkdir -p "dist/bin/${{ matrix.platform }}"
-          cp target/${{ matrix.target }}/release/razorforge${{ runner.os == 'Windows' && '.exe' || '' }} "dist/bin/${{ matrix.platform }}/"
+          cp target/${{ matrix.target }}/release/indentforge${{ runner.os == 'Windows' && '.exe' || '' }} "dist/bin/${{ matrix.platform }}/"
       - name: Try the binary
         run: |
           bin=$(echo dist/bin/${{ matrix.platform }}/*)
@@ -88,10 +88,10 @@ jobs:
       - name: Write the license notices and the list of components (SBOM)
         run: |
           mkdir dist
-          cargo about generate --locked --fail -c packaging/about.toml packaging/about.hbs -o dist/razorforge-NOTICES.txt
-          cat packaging/runtime-notices.txt >> dist/razorforge-NOTICES.txt
-          cargo cyclonedx --format json --spec-version 1.5 --target all --override-filename razorforge.cdx
-          sed "s|path+file://$PWD|razorforge|g" razorforge.cdx.json > dist/razorforge.cdx.json
+          cargo about generate --locked --fail -c packaging/about.toml packaging/about.hbs -o dist/indentforge-NOTICES.txt
+          cat packaging/runtime-notices.txt >> dist/indentforge-NOTICES.txt
+          cargo cyclonedx --format json --spec-version 1.5 --target all --override-filename indentforge.cdx
+          sed "s|path+file://$PWD|indentforge|g" indentforge.cdx.json > dist/indentforge.cdx.json
       - uses: actions/upload-artifact@v7
         with:
           name: licenses
@@ -133,7 +133,7 @@ jobs:
       - name: Check the signatures
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem -Recurse -Filter razorforge.exe)
+          $files = @(Get-ChildItem -Recurse -Filter indentforge.exe)
           if ($files.Count -ne 2) { throw "Found $($files.Count) files" }
           foreach ($file in $files) {
             $signature = Get-AuthenticodeSignature $file.FullName
@@ -186,19 +186,19 @@ jobs:
       - run: node editors/vscode/package.js dist/bin dist/release
       - run: editors/jetbrains/package.sh idea dist/bin dist/release
       - name: Save files in a real IDE
-        run: editors/jetbrains/test/run.sh idea dist/release/razorforge-jetbrains-*.zip
+        run: editors/jetbrains/test/run.sh idea dist/release/indentforge-jetbrains-*.zip
       - name: Check the plugin like the JetBrains Marketplace does
         run: |
-          java -jar verifier-cli-1.411-all.jar check-plugin dist/release/razorforge-jetbrains-*.zip idea -offline | tee report
+          java -jar verifier-cli-1.411-all.jar check-plugin dist/release/indentforge-jetbrains-*.zip idea -offline | tee report
           grep -q '^Plugin .*: Compatible$' report
           if grep -E 'API usages|structure warnings' report; then exit 1; fi
       - name: Check that the packed programs can run
         run: |
           for file in dist/release/*; do
-            test "$(unzip -Z "$file" | grep -c '/razorforge$')" = "$(unzip -Z "$file" | grep -c '^-rwxr-xr-x.*/razorforge$')"
+            test "$(unzip -Z "$file" | grep -c '/indentforge$')" = "$(unzip -Z "$file" | grep -c '^-rwxr-xr-x.*/indentforge$')"
           done
-          unzip -q dist/release/razorforge-*-linux-x64.vsix -d vsix
-          printf 'class A{}' | vsix/extension/bin/razorforge --stdin-filepath A.cs
+          unzip -q dist/release/indentforge-*-linux-x64.vsix -d vsix
+          printf 'class A{}' | vsix/extension/bin/indentforge --stdin-filepath A.cs
       - uses: actions/upload-artifact@v7
         with:
           name: extensions
@@ -231,7 +231,7 @@ jobs:
           if-no-files-found: error
       - name: Save files in a real Visual Studio
         shell: powershell
-        run: editors/visualstudio/test.ps1 (Get-Item dist/release/razorforge-visualstudio-*.vsix).FullName
+        run: editors/visualstudio/test.ps1 (Get-Item dist/release/indentforge-visualstudio-*.vsix).FullName
 
   package:
     needs: [build, licenses, sign, extensions, visual-studio]
@@ -290,10 +290,10 @@ jobs:
         run: |
           unset XDG_CONFIG_HOME XDG_DATA_HOME
           export HOME="$RUNNER_TEMP/home"
-          RAZORFORGE_DOWNLOADS="file://$PWD/release" sh install.sh cli
-          RAZORFORGE_DOWNLOADS="file://$PWD/release" sh install.sh nvim
-          printf 'class A{int x;}' | "$HOME/.local/bin/razorforge" --stdin-filepath A.cs
-          grep razorforge "$HOME/.config/nvim/plugin/razorforge.lua"
+          INDENTFORGE_DOWNLOADS="file://$PWD/release" sh install.sh cli
+          INDENTFORGE_DOWNLOADS="file://$PWD/release" sh install.sh nvim
+          printf 'class A{int x;}' | "$HOME/.local/bin/indentforge" --stdin-filepath A.cs
+          grep indentforge "$HOME/.config/nvim/plugin/indentforge.lua"
 
   publish:
     if: >-
@@ -316,7 +316,7 @@ jobs:
           path: release
       - name: Compare the tag with Cargo.toml
         run: grep -Fqx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "RazorForge ${GITHUB_REF_NAME#v}" --generate-notes release/*
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Indentforge ${GITHUB_REF_NAME#v}" --generate-notes release/*
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Record how these files were built
@@ -327,4 +327,4 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-checksums: release/SHA256SUMS
-          sbom-path: release/razorforge.cdx.json
+          sbom-path: release/indentforge.cdx.json

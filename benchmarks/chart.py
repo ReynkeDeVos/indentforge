@@ -13,17 +13,17 @@ WIDTH, LEFT, BAR, LIMIT = 1552, 56, 440, 6.0  # LIMIT: seconds that fill the bar
 SCALE = (1330 - BAR) / LIMIT
 
 first = {name: project[key]["median_ms"] for name, key in [
-    ("RazorForge", "razorforge"), ("CSharpier", "csharpier"),
+    ("Indentforge", "indentforge"), ("CSharpier", "csharpier"),
     ("dotnet format", "dotnet-folder"), ("ReSharper CleanupCode", "jetbrains")]}
 again = {name: cache[key].get("cache", cache[key]["no_cache"])["median_ms"] for name, key in [
-    ("RazorForge", "razorforge"), ("CSharpier", "csharpier"),
+    ("Indentforge", "indentforge"), ("CSharpier", "csharpier"),
     ("dotnet format", "dotnet-folder"), ("ReSharper CleanupCode", "jetbrains")]}
 panels = [
-    (f"Format {project['razorforge']['files']} C# files", "original sources", first),
+    (f"Format {project['indentforge']['files']} C# files", "original sources", first),
     ("Run it again, nothing changed", "each tool with its own cache, dotnet format has none", again),
     (f"Format {razor['files']} Razor files", "original sources",
      {name: razor["batch"][key]["median_ms"]
-      for name, key in [("RazorForge", "razorforge"), ("RazorFmt", "razorfmt")]}),
+      for name, key in [("Indentforge", "indentforge"), ("RazorFmt", "razorfmt")]}),
 ]
 # The fixed texts below rely on these facts. Update them together with the samples.
 assert all((name == "ReSharper CleanupCode") == (ms / 1000 > LIMIT)
@@ -49,7 +49,7 @@ def seconds(s):
 
 
 text(LEFT, 78, "How long does formatting MudBlazor take?", 44, 700, INK)
-text(LEFT, 124, "Seconds on the command line, with RazorForge 0.2.0. Shorter is better.")
+text(LEFT, 124, "Seconds on the command line, with Indentforge 0.2.0. Shorter is better.")
 y = 158
 for title, note, rows in panels:
     rule(y)
@@ -58,7 +58,7 @@ for title, note, rows in panels:
                f'<tspan dx="18" font-size="26" font-weight="500" fill="{MUTED}">{note}</tspan></text>')
     y += 24
     for name, ms in rows.items():
-        s, ours = ms / 1000, name == "RazorForge"
+        s, ours = ms / 1000, name == "Indentforge"
         end = BAR + max(4, min(s, LIMIT) * SCALE)
         radius = min(6, (end - BAR) / 2)
         text(LEFT, y + 36, name, weight=700 if ours else 500, fill=INK if ours else MUTED)

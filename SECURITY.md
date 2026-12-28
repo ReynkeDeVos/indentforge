@@ -2,9 +2,9 @@
 
 ## Report a problem
 
-Use [private vulnerability reporting](https://github.com/ReynkeDeVos/razorforge/security/advisories/new) on GitHub. Please do not open a public issue. Fixes go into the newest release only.
+Use [private vulnerability reporting](https://github.com/ReynkeDeVos/indentforge/security/advisories/new) on GitHub. Please do not open a public issue. Fixes go into the newest release only.
 
-## What RazorForge does on your machine
+## What Indentforge does on your machine
 
 - It reads the files you name, their `.editorconfig` and ignore files, and writes formatted files only with `format` or `--write`.
 - It keeps a [cache](REFERENCE.md#cache) that holds only hashes of files.

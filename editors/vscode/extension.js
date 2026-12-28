@@ -1,6 +1,6 @@
 const { execFile } = require("node:child_process");
 
-const binary = process.platform === "win32" ? "razorforge.exe" : "razorforge";
+const binary = process.platform === "win32" ? "indentforge.exe" : "indentforge";
 const pattern =
   "**/*.{cs,csx,razor,cshtml,xml,csproj,props,targets,slnx,proj,resx,nuspec,runsettings,pubxml,config,ruleset,dcproj,html,htm,js,mjs,cjs,ts,mts,cts,slnf,webmanifest,json,jsonc,yaml,yml,css,scss}";
 
@@ -47,7 +47,7 @@ function activate(context) {
         } catch (error) {
           if (!token.isCancellationRequested)
             // A popup for every save of unfinished code would be in the way.
-            vscode.window.setStatusBarMessage("$(warning) RazorForge: " + error.message, 8000);
+            vscode.window.setStatusBarMessage("$(warning) Indentforge: " + error.message, 8000);
           return [];
         } finally {
           cancellation.dispose();

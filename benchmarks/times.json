@@ -7,7 +7,7 @@
     "bytes": 8659203,
     "stdin_bytes": 8321,
     "batch": {
-      "razorforge": {
+      "indentforge": {
         "median_ms": 408.148,
         "samples_ms": [
           307.88,
@@ -33,7 +33,7 @@
       }
     },
     "stdin": {
-      "razorforge": {
+      "indentforge": {
         "median_ms": 5.052,
         "samples_ms": [
           4.993,
@@ -62,7 +62,7 @@
   "razor": {
     "total": 168,
     "exclusions": {
-      "razorforge": [],
+      "indentforge": [],
       "razorfmt": [
         "Components/Chart/Base/BaseAxisChart.razor",
         "Components/Chart/Base/BaseRadialChart.razor",
@@ -79,7 +79,7 @@
     "bytes": 325361,
     "stdin_bytes": 790,
     "batch": {
-      "razorforge": {
+      "indentforge": {
         "median_ms": 64.326,
         "samples_ms": [
           63.267,
@@ -105,7 +105,7 @@
       }
     },
     "stdin": {
-      "razorforge": {
+      "indentforge": {
         "median_ms": 3.113,
         "samples_ms": [
           2.78,

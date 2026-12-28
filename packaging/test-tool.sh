@@ -37,11 +37,11 @@ try() {
   rm -r "code dir"
 }
 
-dotnet tool install --tool-path tools RazorForge
-tool=./tools/razorforge
+dotnet tool install --tool-path tools Indentforge
+tool=./tools/indentforge
 if [ -f "$tool.cmd" ]; then tool=$tool.cmd; fi
 try "$tool"
 dotnet new tool-manifest
-dotnet tool install RazorForge
-try dotnet razorforge
+dotnet tool install Indentforge
+try dotnet indentforge
 echo "The .NET tool works."

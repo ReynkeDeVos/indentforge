@@ -1,10 +1,10 @@
 {
   "$schema": "http://json.schemastore.org/vsix-publish",
   "categories": ["coding"],
-  "identity": { "internalName": "RazorForge" },
+  "identity": { "internalName": "Indentforge" },
   "overview": "README.md",
   "priceCategory": "free",
-  "publisher": "razorforge",
+  "publisher": "indentforge",
   "qna": false,
-  "repo": "https://github.com/ReynkeDeVos/razorforge"
+  "repo": "https://github.com/ReynkeDeVos/indentforge"
 }

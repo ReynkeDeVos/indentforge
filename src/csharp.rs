@@ -1341,7 +1341,7 @@ mod tests {
         };
         let dense = chain(5_000).replace(" + ", "+");
         assert_eq!(stable(&dense, &o), chain(5_000));
-        let ignored = format!("int y=1;\n// razorforge-ignore\n{dense}");
+        let ignored = format!("int y=1;\n// indentforge-ignore\n{dense}");
         assert_eq!(stable(&ignored, &o), ignored.replace("y=1", "y = 1"));
         assert!(format(&chain(20_000), &o).is_err());
     }

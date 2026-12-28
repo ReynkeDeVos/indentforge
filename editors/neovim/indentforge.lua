@@ -1,5 +1,5 @@
 -- Neovim 0.10+. Install in plugin/ for automatic formatting without a plugin manager.
-local command = "razorforge"
+local command = "indentforge"
 local extensions = "cs csx razor cshtml xml csproj props targets slnx proj resx nuspec runsettings pubxml config ruleset dcproj html htm js mjs cjs ts mts cts slnf webmanifest json jsonc yaml yml css scss"
 
 local function format(buf)
@@ -10,7 +10,7 @@ local function format(buf)
   local input = table.concat(lines, "\n") .. (vim.bo[buf].endofline and "\n" or "")
   local result = vim.system({ command, "--stdin-filepath", path }, { text = true, stdin = input }):wait(3000)
   if result.code ~= 0 or not result.stdout then
-    vim.notify("RazorForge: " .. (result.stderr or "formatting failed"), vim.log.levels.WARN)
+    vim.notify("Indentforge: " .. (result.stderr or "formatting failed"), vim.log.levels.WARN)
     return
   end
   local output = result.stdout:gsub("^\239\187\191", "")
@@ -21,8 +21,8 @@ local function format(buf)
   vim.fn.winrestview(view)
 end
 
-vim.api.nvim_create_user_command("RazorForge", function() format(0) end, {})
+vim.api.nvim_create_user_command("Indentforge", function() format(0) end, {})
 vim.api.nvim_create_autocmd("BufWritePre", {
-  group = vim.api.nvim_create_augroup("RazorForge", { clear = true }),
+  group = vim.api.nvim_create_augroup("Indentforge", { clear = true }),
   callback = function(event) format(event.buf) end,
 })

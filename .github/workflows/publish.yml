@@ -62,7 +62,7 @@ jobs:
           user: ${{ vars.NUGET_USER }}
       - name: Push the packages, the one that points to the others last
         run: |
-          for file in RazorForge.[a-z]*-*.nupkg RazorForge.[0-9]*.nupkg; do
+          for file in Indentforge.[a-z]*-*.nupkg Indentforge.[0-9]*.nupkg; do
             dotnet nuget push "$file" --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key "$KEY"
           done
         env:
@@ -80,7 +80,7 @@ jobs:
         with:
           name: release
       - run: |
-          rm razorforge-visualstudio-*.vsix
+          rm indentforge-visualstudio-*.vsix
           npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath *.vsix
 
   open-vsx:
@@ -95,7 +95,7 @@ jobs:
         with:
           name: release
       - run: |
-          rm razorforge-visualstudio-*.vsix
+          rm indentforge-visualstudio-*.vsix
           npx --yes ovsx@1.5.0 publish --trusted-publishing --skip-duplicate --packagePath *.vsix
 
   visual-studio:
@@ -116,7 +116,7 @@ jobs:
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           & "$vs\VSSDK\VisualStudioIntegration\Tools\Bin\VsixPublisher.exe" publish -oidc `
-            -payload (Get-Item release/razorforge-visualstudio-*.vsix).FullName `
+            -payload (Get-Item release/indentforge-visualstudio-*.vsix).FullName `
             -publishManifest editors/visualstudio/publish.json
           exit $LASTEXITCODE
 
@@ -131,7 +131,7 @@ jobs:
           name: release
       - run: |
           curl --fail-with-body --header "Authorization: Bearer $TOKEN" \
-            -F xmlId=dev.reynkedevos.razorforge -F file=@"$(echo razorforge-jetbrains-*.zip)" \
+            -F xmlId=dev.reynkedevos.indentforge -F file=@"$(echo indentforge-jetbrains-*.zip)" \
             https://plugins.jetbrains.com/api/updates/upload
         env:
           TOKEN: ${{ secrets.JETBRAINS_TOKEN }}

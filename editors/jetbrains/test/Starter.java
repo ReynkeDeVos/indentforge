@@ -1,4 +1,4 @@
-package dev.reynkedevos.razorforge.test;
+package dev.reynkedevos.indentforge.test;
 
 import com.intellij.ide.actionsOnSave.ActionOnSaveContext;
 import com.intellij.ide.actionsOnSave.ActionOnSaveInfo;
@@ -29,10 +29,10 @@ public final class Starter implements ApplicationStarter {
         var code = 1;
         try {
             run(Path.of(args.get(1)));
-            System.out.println("RAZORFORGE TEST PASSED");
+            System.out.println("INDENTFORGE TEST PASSED");
             code = 0;
         } catch (Throwable e) {
-            System.out.println("RAZORFORGE TEST FAILED");
+            System.out.println("INDENTFORGE TEST FAILED");
             e.printStackTrace(System.out);
         }
         System.out.flush();
@@ -92,7 +92,7 @@ public final class Starter implements ApplicationStarter {
         var all = ActionOnSaveInfoProvider.class.getDeclaredMethod("getActionOnSaveInfos", ActionOnSaveContext.class);
         all.setAccessible(true);
         for (var provider : ActionOnSaveInfoProvider.EP_NAME.getExtensionList())
-            if (provider.getClass().getName().startsWith("dev.reynkedevos.razorforge."))
+            if (provider.getClass().getName().startsWith("dev.reynkedevos.indentforge."))
                 return (ActionOnSaveInfo) ((Collection<?>) all.invoke(provider, context)).iterator().next();
         throw new AssertionError("No setting");
     }

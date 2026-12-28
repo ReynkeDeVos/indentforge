@@ -109,7 +109,7 @@ impl OutputFormat {
                 let data = [('%', "%25"), ('\r', "%0D"), ('\n', "%0A")];
                 let property = [&data[..], &[(':', "%3A"), (',', "%2C")]].concat();
                 format!(
-                    "::error file={},line={line},title=RazorForge::{}\n",
+                    "::error file={},line={line},title=Indentforge::{}\n",
                     escape(path, &property),
                     escape(message, &data)
                 )
@@ -125,8 +125,8 @@ impl OutputFormat {
             }
             Self::Gitlab => serde_json::json!({
                 "description": message,
-                "check_name": "razorforge",
-                "fingerprint": format!("razorforge:{path}"),
+                "check_name": "indentforge",
+                "fingerprint": format!("indentforge:{path}"),
                 "severity": "minor",
                 "location": { "path": path, "lines": { "begin": line } },
             })
@@ -138,7 +138,7 @@ impl OutputFormat {
 #[derive(Clone, clap::ValueEnum)]
 enum Preset {
     /// Four spaces, Allman braces and 100 columns.
-    Razorforge,
+    Indentforge,
     /// Google C# guide, two spaces and same-line braces.
     Google,
     /// ASP.NET Core, four spaces and Allman braces.
@@ -189,7 +189,7 @@ enum Command {
     /// Create a starter .editorconfig without overwriting one.
     Init {
         /// Starting layout for C# and Razor.
-        #[arg(long, value_enum, default_value = "razorforge")]
+        #[arg(long, value_enum, default_value = "indentforge")]
         preset: Preset,
     },
     /// Print shell completions.
@@ -212,7 +212,7 @@ fn files(paths: &[PathBuf], verbose: bool) -> Result<Vec<PathBuf>> {
             path.display()
         );
         ensure!(
-            kind.is_dir() || razorforge::supported(path),
+            kind.is_dir() || indentforge::supported(path),
             "unsupported file: {}",
             path.display()
         );
@@ -228,7 +228,7 @@ fn files(paths: &[PathBuf], verbose: bool) -> Result<Vec<PathBuf>> {
         walker
             .hidden(false)
             .require_git(false)
-            .add_custom_ignore_filename(".razorforgeignore");
+            .add_custom_ignore_filename(".indentforgeignore");
         walker.filter_entry(|e| {
             if e.depth() == 0 {
                 return true;
@@ -253,7 +253,8 @@ fn files(paths: &[PathBuf], verbose: bool) -> Result<Vec<PathBuf>> {
         });
         for item in walker.build() {
             let item = item?;
-            if !item.file_type().is_some_and(|t| t.is_file()) || !razorforge::supported(item.path())
+            if !item.file_type().is_some_and(|t| t.is_file())
+                || !indentforge::supported(item.path())
             {
                 continue;
             }
@@ -309,7 +310,7 @@ fn ignored(
     verbose: bool,
     rules: &mut HashMap<PathBuf, Option<Gitignore>>,
 ) -> Result<bool> {
-    let path = razorforge::absolute(input)?;
+    let path = indentforge::absolute(input)?;
     for dir in path.ancestors().skip(1) {
         if !rules.contains_key(dir) {
             rules.insert(dir.to_owned(), ignore_file(dir)?);
@@ -320,7 +321,7 @@ fn ignored(
         let matched = rules.matched_path_or_any_parents(&path, is_dir);
         if !matched.is_none() {
             if verbose && matched.is_ignore() {
-                eprintln!("Ignored {} (.razorforgeignore)", input.display());
+                eprintln!("Ignored {} (.indentforgeignore)", input.display());
             }
             return Ok(matched.is_ignore());
         }
@@ -329,7 +330,7 @@ fn ignored(
 }
 
 fn ignore_file(dir: &Path) -> Result<Option<Gitignore>> {
-    let file = dir.join(".razorforgeignore");
+    let file = dir.join(".indentforgeignore");
     if !file.try_exists()? {
         return Ok(None);
     }
@@ -353,7 +354,7 @@ fn default_cache() -> Option<(Cache, PathBuf)> {
     } else {
         var("XDG_CACHE_HOME").or_else(|| Some(var("HOME")?.join(".cache")))?
     }
-    .join("razorforge");
+    .join("indentforge");
     fs::create_dir_all(&dir).ok()?;
     let path = dir.join("clean-files");
     // Nobody chose this file, so a damaged one starts over instead of failing the run.
@@ -368,7 +369,7 @@ struct Cache {
 }
 
 impl Cache {
-    const HEADER: &[u8] = b"razorforge cache 1\n";
+    const HEADER: &[u8] = b"indentforge cache 1\n";
 
     fn load(path: &Path) -> Result<Self> {
         // Fail before formatting, not when the cache is saved.
@@ -386,7 +387,7 @@ impl Cache {
                     .strip_prefix(Self::HEADER)
                     .map(<[u8]>::as_chunks)
                     .filter(|(_, rest)| rest.is_empty())
-                    .with_context(|| format!("not a RazorForge cache: {}", path.display()))?;
+                    .with_context(|| format!("not an Indentforge cache: {}", path.display()))?;
                 entries.0.iter().copied().map(u64::from_le_bytes).collect()
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => HashSet::new(),
@@ -420,30 +421,30 @@ fn process(
     path: &Path,
     args: &Cli,
     cache: Option<&Cache>,
-    configs: &razorforge::ConfigCache,
+    configs: &indentforge::ConfigCache,
 ) -> Result<Option<String>> {
     let bytes = if args.stdin_filepath.is_some() {
         io::read_to_string(io::stdin().lock())?.into_bytes()
     } else {
         fs::read(path)?
     };
-    let input = razorforge::decode(&bytes)?;
+    let input = indentforge::decode(&bytes)?;
     if args.stdin_filepath.is_some() && ignored(path, false, args.verbose, &mut HashMap::new())? {
         return Ok((!args.diff && !args.check).then(|| input.into_owned()));
     }
-    let settings = razorforge::settings(path, &input, args.width, configs)?;
+    let settings = indentforge::settings(path, &input, args.width, configs)?;
     let entry = cache.zip(settings.as_ref()).and_then(|(cache, cfg)| {
-        Some((cache, razorforge::fingerprint(path, &bytes, &input, cfg)?))
+        Some((cache, indentforge::fingerprint(path, &bytes, &input, cfg)?))
     });
     if entry.is_some_and(|(cache, entry)| cache.known.contains(&entry)) {
         return Ok(None);
     }
     let output = match settings {
-        Some(cfg) => razorforge::format_with(path, &input, &cfg)?,
+        Some(cfg) => indentforge::format_with(path, &input, &cfg)?,
         None => input.clone().into_owned(),
     };
     if args.verbose
-        && let Some(reason) = razorforge::preserved_reason(path, &input)
+        && let Some(reason) = indentforge::preserved_reason(path, &input)
     {
         eprintln!("Preserved {} ({reason})", path.display());
     }
@@ -493,7 +494,7 @@ fn process(
             .split_inclusive('\n')
             .zip(output.split_inclusive('\n'))
             .take_while(|(a, b)| a == b);
-        let message = "Not formatted. Run `razorforge format` on this file.";
+        let message = "Not formatted. Run `indentforge format` on this file.";
         Ok(Some(args.output_format.finding(
             path,
             same.count() + 1,
@@ -536,14 +537,14 @@ fn run(mut args: Cli) -> Result<u8> {
                 return Ok(0);
             }
             Command::PrintConfig { path } => {
-                println!("{}", razorforge::print_config(&path, args.width)?);
+                println!("{}", indentforge::print_config(&path, args.width)?);
                 return Ok(0);
             }
             Command::Init { preset } => {
                 let mut file =
                     fs::File::create_new(".editorconfig").context("cannot create .editorconfig")?;
                 file.write_all(match preset {
-                    Preset::Razorforge => include_bytes!("../editorconfig.example"),
+                    Preset::Indentforge => include_bytes!("../editorconfig.example"),
                     Preset::Google => include_bytes!("../presets/google.editorconfig"),
                     Preset::Microsoft => include_bytes!("../presets/microsoft.editorconfig"),
                     Preset::Openai => include_bytes!("../presets/openai.editorconfig"),
@@ -563,13 +564,13 @@ fn run(mut args: Cli) -> Result<u8> {
                 clap_complete::generate(
                     shell,
                     &mut Cli::command(),
-                    "razorforge",
+                    "indentforge",
                     &mut io::stdout(),
                 );
                 return Ok(0);
             }
             Command::Version => {
-                println!("razorforge {}", env!("CARGO_PKG_VERSION"));
+                println!("indentforge {}", env!("CARGO_PKG_VERSION"));
                 return Ok(0);
             }
         }
@@ -610,10 +611,10 @@ fn run(mut args: Cli) -> Result<u8> {
     };
     if print_source && paths.is_empty() {
         // An explicitly ignored file still needs to round-trip through stdout.
-        io::stdout().write_all(razorforge::decode(&fs::read(&args.paths[0])?)?.as_bytes())?;
+        io::stdout().write_all(indentforge::decode(&fs::read(&args.paths[0])?)?.as_bytes())?;
         return Ok(0);
     }
-    let configs = razorforge::ConfigCache::default();
+    let configs = indentforge::ConfigCache::default();
     let format_one = |path: &PathBuf| {
         process(
             path,
@@ -644,7 +645,7 @@ fn run(mut args: Cli) -> Result<u8> {
     for (i, result) in results {
         match result {
             Err(e) => {
-                eprintln!("razorforge: {e:#}");
+                eprintln!("indentforge: {e:#}");
                 status = 2;
                 if args.output_format != OutputFormat::Text {
                     let message = e.root_cause().to_string();
@@ -686,7 +687,7 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(status) => ExitCode::from(status),
         Err(e) => {
-            eprintln!("razorforge: {e:#}");
+            eprintln!("indentforge: {e:#}");
             ExitCode::from(2)
         }
     }

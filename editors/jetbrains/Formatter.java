@@ -1,4 +1,4 @@
-package dev.reynkedevos.razorforge;
+package dev.reynkedevos.indentforge;
 
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
@@ -35,7 +35,7 @@ final class Formatter {
         throws IOException, ExecutionException {
         var os = SystemInfo.isWindows ? "windows" : SystemInfo.isMac ? "macos" : "linux";
         var binary = "bin/" + os + (CpuArch.isArm64() ? "-arm64" : "-x64")
-            + (SystemInfo.isWindows ? "/razorforge.exe" : "/razorforge");
+            + (SystemInfo.isWindows ? "/indentforge.exe" : "/indentforge");
         var plugin = PathManager.getJarForClass(Formatter.class).getParent().getParent();
         var exe = plugin.resolve(binary).toFile();
         if (!exe.canExecute() && !exe.setExecutable(true, true)) throw new IOException("Cannot execute " + exe);

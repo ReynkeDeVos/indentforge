@@ -1,4 +1,4 @@
-package dev.reynkedevos.razorforge;
+package dev.reynkedevos.indentforge;
 
 import com.intellij.execution.ExecutionException;
 import com.intellij.ide.actionsOnSave.ActionOnSaveContext;
@@ -22,13 +22,13 @@ import kotlin.coroutines.Continuation;
 
 /** The platform calls this in the background after a save and saves the changed text again. */
 public final class FormatOnSave extends DocumentUpdatingActionOnSave {
-    static final String KEY = "razorforge.format.on.save";
+    static final String KEY = "indentforge.format.on.save";
 
     private static boolean enabled(Project project) {
         return PropertiesComponent.getInstance(project).getBoolean(KEY);
     }
 
-    public String getPresentableName() { return "RazorForge"; }
+    public String getPresentableName() { return "Indentforge"; }
     public boolean isEnabledForProject(Project project) { return enabled(project); }
 
     public Object updateDocument(Project project, Document document, Continuation<? super Unit> continuation) {
@@ -45,12 +45,12 @@ public final class FormatOnSave extends DocumentUpdatingActionOnSave {
                 // Keep what somebody typed in the meantime. The next save formats it.
                 if (project.isDisposed() || document.getModificationStamp() != snapshot.stamp()
                     || !document.isWritable()) return;
-                WriteCommandAction.runWriteCommandAction(project, "Format with RazorForge", null, () ->
+                WriteCommandAction.runWriteCommandAction(project, "Format with Indentforge", null, () ->
                     document.setText(text));
             });
         } catch (IOException | ExecutionException e) {
             // A balloon for every save of unfinished code would be in the way.
-            StatusBar.Info.set("RazorForge: " + e.getMessage(), project);
+            StatusBar.Info.set("Indentforge: " + e.getMessage(), project);
         }
         return Unit.INSTANCE;
     }
@@ -62,7 +62,7 @@ public final class FormatOnSave extends DocumentUpdatingActionOnSave {
 
         protected Collection<? extends ActionOnSaveInfo> getActionOnSaveInfos(ActionOnSaveContext context) {
             return List.of(new ActionOnSaveInfo(context) {
-                public String getActionOnSaveName() { return "Format with RazorForge"; }
+                public String getActionOnSaveName() { return "Format with Indentforge"; }
                 public boolean isActionOnSaveEnabled() {
                     var change = getContext().getUserData(CHANGE);
                     return change == null ? enabled(getProject()) : change;
@@ -75,6 +75,6 @@ public final class FormatOnSave extends DocumentUpdatingActionOnSave {
             });
         }
 
-        public Collection<String> getSearchableOptions() { return List.of("Format with RazorForge"); }
+        public Collection<String> getSearchableOptions() { return List.of("Format with Indentforge"); }
     }
 }

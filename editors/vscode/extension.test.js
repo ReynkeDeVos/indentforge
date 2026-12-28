@@ -7,7 +7,7 @@ const { format } = require("./extension");
 test("passes one literal path and the unsaved UTF-8 buffer, rejects failed or empty results", {
   skip: process.platform === "win32",
 }, async (t) => {
-  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "razorforge-"));
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "indentforge-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const command = path.join(dir, "fake formatter");
   const file = path.join(dir, "a b;$(exit 1).razor");
