@@ -691,7 +691,7 @@ impl<'a> Layout<'a> {
                 .iter()
                 .rfind(|t| !t.comment())
                 .is_some_and(Token::operator);
-            let commented = index > 0 && self.tokens[index - 1].comment();
+            let commented = index > 0 && self.tokens[index - 1].text.starts_with("//");
             let t = &mut self.tokens[index];
             if (k == "("
                 && !matches!(
@@ -1724,6 +1724,10 @@ mod tests {
                 &o
             ),
             "var ok = firstCondition &&\n    second // why\n    &&\n    third + 1 > 2;"
+        );
+        assert_eq!(
+            stable("var ok = firstCondition /* why */ && second && third;", &o),
+            "var ok = firstCondition /* why */ &&\n    second &&\n    third;"
         );
         assert_eq!(
             stable("return a &&\n#if X\nb;\n#else\nc;\n#endif", &o),

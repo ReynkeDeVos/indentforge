@@ -460,19 +460,50 @@ fn css_comments_stay_in_their_value() {
         assert!(output.status.success());
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "a {\n  left: 0 /*rtl:ignore*/;\n  color: red /* one *//* two */;\n}\nb {\n  color: red; /* own */\n  \
+            "a {\n  left: 0 /*rtl:ignore*/;\n  color: red /* one */ /* two */;\n}\nb {\n  color: red; /* own */\n  \
              top: 0 /* c */ !important;\n  --x: ; /* d */\n  content: \"/* s */\";\n}\nc {\n  color: red;\n  /* own */\n}\n"
         );
     }
 }
 
 #[test]
+fn css_that_only_looks_unusual() {
+    let dir = tempdir().unwrap();
+    for (name, expected) in [
+        (
+            "a.css",
+            "@container style((--r: 16/9)) {\n  a {\n    width: calc(1px - (var(--z)));\n  }\n}\nb {\n  \
+             b: my-url(/* ( */ 1px);\n  c: d /* e */;\n  /* own */\n}\nc {\n  width: min(var(--é), 1px);\n  content: \"\u{e000}\u{e001}(\";\n  \
+             c: d /* e\n  f */;\n  g: h;\n}\n",
+        ),
+        (
+            "a.scss",
+            "$x: \"hello #{\"(\"} #{\"/*\"} world\";\n$y: a, b /* c */ !default !global;\n\
+             $m: map.get((\"a\": var(--x), \"b\": 2), \"a\");\na {\n  left: 0 /*rtl:ignore*/;\n  \
+             top: #{$x} /* c */;\n  right: 0 /* c */ // d\n    !important;\n  @include foo(#{$x}); /* c */\n  font: {\n    family: x /* d */;\n  }\n  \
+             width: calc(1px - (#{$x} * 2));\n}\n",
+        ),
+    ] {
+        let path = dir.path().join(name);
+        fs::write(&path, expected).unwrap();
+        let output = indentforge()
+            .args(["format", "--no-cache"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
+#[test]
 fn unfinished_scss_is_an_error() {
     let dir = tempdir().unwrap();
-    // The parser would never return for the first two, and it crashes on the third.
+    // The parser would never return for the first three, and it crashes on the last.
     for src in [
         "a { width: calc(1px - // ) }",
         "a { width: calc(1px - $x { }",
+        "--x: calc(1px",
         "color: red * ",
     ] {
         fs::write(dir.path().join("a.scss"), src).unwrap();
