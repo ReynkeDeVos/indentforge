@@ -84,8 +84,10 @@ impl OutputFormat {
     /// One finding. GitLab entries still need to be joined into a JSON array.
     fn finding(self, path: &Path, line: usize, message: &str) -> String {
         // CI services expect paths relative to the repository, with forward slashes.
+        let root = std::env::current_dir().unwrap_or_default();
+        let path = path.strip_prefix(root).unwrap_or(path);
         let path = path.to_string_lossy().replace('\\', "/");
-        let path = path.strip_prefix("./").unwrap_or(&path);
+        let path = path.trim_start_matches("./");
         let escape = |text: &str, pairs: &[(char, &str)]| {
             text.chars().fold(String::new(), |mut out, c| {
                 match pairs.iter().find(|(from, _)| *from == c) {
@@ -96,7 +98,7 @@ impl OutputFormat {
             })
         };
         match self {
-            Self::Text => format!("{path}\n"),
+            Self::Text => unreachable!(),
             Self::Github => {
                 let data = [('%', "%25"), ('\r', "%0D"), ('\n', "%0A")];
                 let property = [&data[..], &[(':', "%3A"), (',', "%2C")]].concat();
@@ -482,8 +484,8 @@ fn process(
         Ok(Some(format!("{}\n", path.display())))
     } else {
         let same = input
-            .lines()
-            .zip(output.lines())
+            .split_inclusive('\n')
+            .zip(output.split_inclusive('\n'))
             .take_while(|(a, b)| a == b);
         let message = "Not formatted. Run `razorforge format` on this file.";
         Ok(Some(args.output_format.finding(

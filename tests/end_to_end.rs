@@ -908,7 +908,7 @@ fn ci_reports() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     fs::create_dir(root.join("src")).unwrap();
-    fs::write(root.join("src/A,1.cs"), "class A\n{\n    int x ;\n}\n").unwrap();
+    fs::write(root.join("src/A,1%.cs"), "class A\n{\n    int x ;\n}\n").unwrap();
     fs::write(root.join("src/B;].cs"), "class B{").unwrap();
     fs::write(root.join("Clean.cs"), "class C\n{\n}\n").unwrap();
     let run = |args: &[&str]| {
@@ -922,18 +922,32 @@ fn ci_reports() {
     let hint = "Not formatted. Run `razorforge format` on this file.";
     let (code, github) = report("github");
     assert_eq!(code, Some(2));
-    let first = format!("::error file=src/A%2C1.cs,line=3,title=RazorForge::{hint}\n");
+    let first = format!("::error file=src/A%2C1%25.cs,line=3,title=RazorForge::{hint}\n");
     assert!(github.starts_with(&first), "{github}");
     assert!(github.contains("::error file=src/B;].cs,line=1,title=RazorForge::invalid C#"));
     let (_, azure) = report("azure");
     let prefix = "##vso[task.logissue type=error;sourcepath=src/";
-    assert!(azure.starts_with(&format!("{prefix}A,1.cs;linenumber=3]{hint}\n")));
+    assert!(azure.starts_with(&format!("{prefix}A,1%AZP25.cs;linenumber=3]{hint}\n")));
     assert!(azure.contains(&format!("{prefix}B%3B%5D.cs;linenumber=1]invalid C#")));
     let (_, gitlab) = report("gitlab");
     let entries: serde_json::Value = serde_json::from_str(&gitlab).unwrap();
     assert_eq!(entries.as_array().unwrap().len(), 2);
-    assert_eq!(entries[0]["location"]["path"], "src/A,1.cs");
+    assert_eq!(entries[0]["location"]["path"], "src/A,1%.cs");
     assert_eq!(entries[0]["location"]["lines"]["begin"], 3);
+    assert_eq!(entries[0]["description"], hint);
+    assert_eq!(entries[0]["check_name"], "razorforge");
+    assert_eq!(entries[0]["severity"], "minor");
+    assert_ne!(entries[0]["fingerprint"], entries[1]["fingerprint"]);
+    // A missing final newline is on the last line. CI passes absolute paths too.
+    fs::write(root.join("Clean.cs"), "class C\n{\n}").unwrap();
+    let file = root.canonicalize().unwrap().join("Clean.cs");
+    let (code, github) = run(&["check", file.to_str().unwrap(), "--output-format", "github"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        github.starts_with("::error file=Clean.cs,line=3,"),
+        "{github}"
+    );
+    fs::write(root.join("Clean.cs"), "class C\n{\n}\n").unwrap();
     // GitLab needs a valid report for a clean project too.
     let clean = run(&["check", "Clean.cs", "--output-format", "gitlab"]);
     assert_eq!(clean, (Some(0), "[]\n".into()));
