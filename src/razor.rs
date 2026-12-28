@@ -1,5 +1,5 @@
 use crate::inline_ignore::{Directive, InlineIgnore, directive};
-use crate::{Options, csharp, web};
+use crate::{Options, code_markup, csharp, web};
 use std::ops::Range;
 use tree_sitter::{Node, Parser};
 
@@ -7,10 +7,28 @@ pub fn format(src: &str, opts: &Options) -> Result<String, String> {
     if !src.contains(['<', '@']) {
         return Ok(src.to_owned());
     }
-    match render(src, opts, false) {
+    format_at(src, opts, Place::default())
+}
+
+/// Where a file or a piece of markup inside C# starts.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Place {
+    pub depth: usize,
+    /// Characters between the indentation and the first tag, such as `Row = item => @`.
+    pub before: usize,
+    /// Levels of markup inside C# inside markup.
+    pub nesting: usize,
+}
+
+pub(crate) fn format_at(src: &str, opts: &Options, place: Place) -> Result<String, String> {
+    code_markup::format(src, opts, place).map_or_else(|| format_plain(src, opts, place), Ok)
+}
+
+pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<String, String> {
+    match render(src, opts, place, false) {
         Ok(s) => Ok(s),
         Err(original) => {
-            let output = render(src, opts, true)?;
+            let output = render(src, opts, place, true)?;
             if !crate::same_text(src, &output) {
                 return Err(original);
             }
@@ -266,7 +284,7 @@ fn protect(s: &mut [u8]) {
     }
 }
 
-fn balanced(bytes: &[u8], start: usize, close: u8) -> Option<usize> {
+pub(crate) fn balanced(bytes: &[u8], start: usize, close: u8) -> Option<usize> {
     let mut depth = 1;
     let mut pos = start + 1;
     while pos < bytes.len() {
@@ -299,7 +317,7 @@ fn balanced(bytes: &[u8], start: usize, close: u8) -> Option<usize> {
     None
 }
 
-fn render(src: &str, opts: &Options, recover: bool) -> Result<String, String> {
+fn render(src: &str, opts: &Options, place: Place, recover: bool) -> Result<String, String> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_razor_modern::LANGUAGE.into())
@@ -313,6 +331,7 @@ fn render(src: &str, opts: &Options, recover: bool) -> Result<String, String> {
         src,
         opts,
         level: 0,
+        before: place.before,
         recover,
     };
     let nodes = children(root);
@@ -325,7 +344,7 @@ fn render(src: &str, opts: &Options, recover: bool) -> Result<String, String> {
     if root.has_error() {
         check_errors(root, src)?;
     }
-    let output = f.content(0..src.len(), &nodes, 0, true)?;
+    let output = f.content(0..src.len(), &nodes, place.depth, true, "")?;
     if output != src {
         let masked = recover.then(|| view(&output));
         let formatted = parser
@@ -383,6 +402,25 @@ fn tag_name(tag: &str) -> &str {
         .unwrap_or_default()
 }
 
+pub(crate) fn void(name: &str) -> bool {
+    matches!(
+        name,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
 fn inline(name: &str) -> bool {
     matches!(
         name,
@@ -428,6 +466,7 @@ struct Formatter<'a> {
     src: &'a str,
     opts: &'a Options,
     level: usize,
+    before: usize,
     recover: bool,
 }
 
@@ -454,12 +493,14 @@ impl<'a> Formatter<'a> {
 
     // Ordinary HTML text is absent from the syntax tree. Only replace gaps
     // consisting entirely of layout whitespace, never spaces in a text run.
+    // `before` is the opening tag, if the content starts on the same line.
     fn content(
         &self,
         range: Range<usize>,
         nodes: &[Node],
         depth: usize,
         layout: bool,
+        before: &str,
     ) -> Result<String, String> {
         let mut out = String::new();
         let mut pos = range.start;
@@ -504,7 +545,16 @@ impl<'a> Formatter<'a> {
                 pos = nodes[j].end_byte();
                 out.push_str(&self.src[n.start_byte()..pos]);
             } else {
-                out.push_str(&self.node(n, depth)?);
+                let place = self.position(before, &out, depth);
+                let text = if matches!(
+                    n.kind(),
+                    "razor_explicit_expression" | "razor_implicit_expression"
+                ) {
+                    self.expression(n, place)
+                } else {
+                    self.node(n, place.map_or(depth, |(depth, _)| depth))?
+                };
+                out.push_str(&text);
                 pos = n.end_byte();
             }
         }
@@ -513,6 +563,33 @@ impl<'a> Formatter<'a> {
             out.push_str(tail);
         }
         Ok(out)
+    }
+
+    /// The depth of the last line and the room for an expression there. Text keeps its own
+    /// indentation, which says nothing about the depth if it is uneven.
+    fn position(&self, before: &str, out: &str, depth: usize) -> Option<(usize, usize)> {
+        let joined;
+        let out = if out.contains('\n') {
+            out
+        } else {
+            joined = format!("{before}{out}");
+            &joined
+        };
+        let (depth, text) = match out.rsplit_once('\n') {
+            None => (depth, out),
+            Some((_, line)) => {
+                let text = line.trim_start();
+                let indent = &line[..line.len() - text.len()];
+                let depth = indent.len() / self.opts.indent.len().max(1);
+                if indent != self.opts.indent.repeat(depth) {
+                    return None;
+                }
+                (depth, text)
+            }
+        };
+        // Also counts the `@()` around it.
+        let used = self.opts.indent_width() * depth + text.chars().count() + 3;
+        Some((depth, self.opts.width.saturating_sub(used)))
     }
 
     fn node(&self, n: Node, depth: usize) -> Result<String, String> {
@@ -549,7 +626,9 @@ impl<'a> Formatter<'a> {
             "element" => child.element(n, depth),
             "block" => child.control(n, depth),
             _ if statement_block(n) => child.control(n, depth),
-            "razor_explicit_expression" | "razor_implicit_expression" => Ok(self.expression(n)),
+            "razor_explicit_expression" | "razor_implicit_expression" => {
+                Ok(self.expression(n, None))
+            }
             "razor_if"
             | "razor_else_if"
             | "razor_else"
@@ -589,7 +668,8 @@ impl<'a> Formatter<'a> {
         format!("({space}{inner}{space})")
     }
 
-    fn expression(&self, n: Node) -> String {
+    /// `wrap` is the depth of the line and the room on it. Without it, everything stays on one line.
+    fn expression(&self, n: Node, wrap: Option<(usize, usize)>) -> String {
         let src = self.raw(n);
         let Some((before, expr)) = src.split_once('@') else {
             return src.into();
@@ -599,7 +679,11 @@ impl<'a> Formatter<'a> {
         }
         let formatted =
             if let Some(inner) = expr.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-                csharp::expression(inner, self.opts).map(|s| self.parens(s.trim()))
+                let conditional = children(n)
+                    .iter()
+                    .any(|c| c.kind() == "conditional_expression");
+                self.csharp(inner, wrap, conditional)
+                    .map(|s| self.parens(s.trim()))
             } else {
                 csharp::expression(expr, self.opts)
             };
@@ -609,13 +693,51 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    fn attribute(&self, n: Node) -> String {
+    fn csharp(
+        &self,
+        src: &str,
+        wrap: Option<(usize, usize)>,
+        conditional: bool,
+    ) -> Result<String, String> {
+        let line = csharp::expression(src, self.opts)?;
+        let Some((depth, room)) = wrap else {
+            return Ok(line);
+        };
+        let length = line.chars().count();
+        let whole = self
+            .opts
+            .width
+            .saturating_sub(self.opts.indent_width() * depth);
+        // Near the end of a line, breaking a short expression gives many tiny lines.
+        let late = room * 2 < length || room < self.opts.width / 5;
+        if line.contains('\n') || length <= room || (length <= whole && late) {
+            return Ok(line);
+        }
+        let wrapped = csharp::wrapped_expression(src, self.opts, depth, whole - room.min(whole));
+        Ok(match wrapped {
+            // The condition itself does not fit here, so breaking it would not help.
+            Ok(s)
+                if conditional
+                    && length <= whole
+                    && !s
+                        .lines()
+                        .nth(1)
+                        .is_some_and(|l| l.trim_start().starts_with('?')) =>
+            {
+                line
+            }
+            Ok(s) => s.trim_start().into(),
+            Err(_) => line,
+        })
+    }
+
+    fn attribute(&self, n: Node, wrap: Option<(usize, usize)>) -> String {
         let raw = self.raw(n);
         if n.kind() == "razor_comment" {
             return raw.into();
         }
         if n.kind() != "razor_html_attribute" {
-            return self.expression(n);
+            return self.expression(n, wrap);
         }
         let Some((name, value)) = raw.split_once('=') else {
             return raw.into();
@@ -626,6 +748,8 @@ impl<'a> Formatter<'a> {
         };
         // These hold plain text, all other directive attributes hold C#.
         let name = name.trim();
+        let used = name.len() + if inner.starts_with('@') { 5 } else { 2 };
+        let wrap = wrap.map(|(depth, room)| (depth, room.saturating_sub(used)));
         let text = name == "@formname" || name.ends_with(":event") || name.ends_with(":format");
         let expr = if text || inner.starts_with('@') {
             n.child(2)
@@ -634,9 +758,9 @@ impl<'a> Formatter<'a> {
                     let kinds = ["razor_explicit_expression", "razor_implicit_expression"];
                     self.raw(n) == inner && kinds.contains(&n.kind())
                 })
-                .map(|n| self.expression(n))
+                .map(|n| self.expression(n, wrap))
         } else {
-            csharp::expression(inner, self.opts).ok()
+            self.csharp(inner, wrap, false).ok()
         };
         format!("{name}=\"{}\"", expr.as_deref().unwrap_or(inner))
     }
@@ -650,6 +774,40 @@ impl<'a> Formatter<'a> {
         end: &str,
         depth: usize,
     ) -> (String, bool) {
+        let chunks = self.attributes(range.clone(), nodes, None);
+        let css = chunks[0] == "<style";
+        let pure = (css || chunks[0] == "<script")
+            && chunks[1..].iter().all(|attr| {
+                let attr = attr.to_ascii_lowercase();
+                let (key, value) = attr.split_once('=').unwrap_or((&attr, ""));
+                let value = value.trim_matches(['\'', '"']);
+                !attr.contains('@')
+                    && match key {
+                        "type" if css => value == "text/css",
+                        "type" => matches!(
+                            value,
+                            "module" | "text/javascript" | "application/javascript"
+                        ),
+                        "src" | "language" => false,
+                        _ => true,
+                    }
+            });
+        let close = if end == "/>" { " />" } else { ">" };
+        let width = self.opts.indent_width() * depth
+            + if range.start == 0 { self.before } else { 0 }
+            + chunks.iter().map(|s| s.chars().count()).sum::<usize>()
+            + chunks.len()
+            - 1
+            + close.len();
+        if !self.opts.wrap_attributes || width <= self.opts.width {
+            return (chunks.join(" ") + close, pure);
+        }
+        // Each attribute has its own line now. Break the C# in those that are still too long.
+        let chunks = self.attributes(range, nodes, Some(depth + 1));
+        (chunks.join(&self.line(depth + 1)) + close, pure)
+    }
+
+    fn attributes(&self, range: Range<usize>, nodes: &[Node], wrap: Option<usize>) -> Vec<String> {
         let mut chunks = Vec::new();
         let mut word = String::new();
         let mut quote = None;
@@ -662,7 +820,18 @@ impl<'a> Formatter<'a> {
             if let Some(&&n) = atoms.peek()
                 && n.start_byte() == pos
             {
-                word.push_str(&self.attribute(n));
+                let wrap = wrap.map(|depth| {
+                    let used = self.opts.indent_width() * depth + word.chars().count();
+                    // Expressions also need `@()` and the closing quote.
+                    let used = used
+                        + if n.kind() == "razor_html_attribute" {
+                            1
+                        } else {
+                            4
+                        };
+                    (depth, self.opts.width.saturating_sub(used))
+                });
+                word.push_str(&self.attribute(n, wrap));
                 pos = n.end_byte();
                 atoms.next();
                 continue;
@@ -702,35 +871,7 @@ impl<'a> Formatter<'a> {
         if !word.is_empty() {
             chunks.push(word);
         }
-        let css = chunks[0] == "<style";
-        let pure = (css || chunks[0] == "<script")
-            && chunks[1..].iter().all(|attr| {
-                let attr = attr.to_ascii_lowercase();
-                let (key, value) = attr.split_once('=').unwrap_or((&attr, ""));
-                let value = value.trim_matches(['\'', '"']);
-                !attr.contains('@')
-                    && match key {
-                        "type" if css => value == "text/css",
-                        "type" => matches!(
-                            value,
-                            "module" | "text/javascript" | "application/javascript"
-                        ),
-                        "src" | "language" => false,
-                        _ => true,
-                    }
-            });
-        let close = if end == "/>" { " />" } else { ">" };
-        let width = self.opts.indent_width() * depth
-            + chunks.iter().map(|s| s.chars().count()).sum::<usize>()
-            + chunks.len()
-            - 1
-            + close.len();
-        let sep = if self.opts.wrap_attributes && width > self.opts.width {
-            self.line(depth + 1)
-        } else {
-            " ".into()
-        };
-        (chunks.join(&sep) + close, pure)
+        chunks
     }
 
     fn element(&self, n: Node, depth: usize) -> Result<String, String> {
@@ -759,7 +900,14 @@ impl<'a> Formatter<'a> {
             return Err(format!("Mismatched end tag {closing} for <{name}>"));
         }
         match name {
-            "pre" | "textarea" | "text" | "code" | "svg" | "title" => out.push_str(body),
+            "pre" | "textarea" | "code" | "svg" | "title" => out.push_str(body),
+            // Often wraps loose text, where every space counts. On lines of its own it is a block.
+            "text"
+                if !(body.trim_start_matches([' ', '\t']).starts_with('\n')
+                    && body.trim_end_matches([' ', '\t']).ends_with('\n')) =>
+            {
+                out.push_str(body)
+            }
             "script" | "style" => {
                 if pure
                     && !self.recover
@@ -796,12 +944,14 @@ impl<'a> Formatter<'a> {
                 if layout {
                     out.push_str(&self.line(depth + 1));
                 }
-                out.push_str(&self.content(
+                let content = self.content(
                     range,
                     body_nodes,
                     depth + usize::from(layout),
                     layout,
-                )?);
+                    if layout { "" } else { &out },
+                )?;
+                out.push_str(&content);
                 if layout {
                     out.push_str(&self.line(depth));
                 }
@@ -929,7 +1079,7 @@ impl<'a> Formatter<'a> {
                     .count();
                 let range = n.start_byte()..nodes[end - 1].end_byte();
                 if is_markup {
-                    let html = self.content(range, &nodes[..end], depth, true)?;
+                    let html = self.content(range, &nodes[..end], depth, true, "")?;
                     lines.push(format!("{indent}{html}"));
                 } else if !range.is_empty() {
                     let code = &self.src[range];

@@ -196,7 +196,7 @@ The CLI assumes no project-defined C# symbols. If parsing fails, it can preserve
 
 Use `--verbose` to see which empty or command-argument `.config` files and `.Encoded.html` test snapshots with `HtmlEncode[[...]]` markers were preserved.
 
-This is an early release. Unsupported or incomplete syntax can fail formatting. Interpolated strings and conditional compilation sections can retain their original layout. Razor files with `@preservewhitespace true` skip layout changes. Ambiguous embedded scripts and styles can be preserved as written. Check rendered pages where whitespace matters. Editor buffers use UTF-8. Disk files can also use BOM-marked UTF-16 in either byte order. The CLI preserves that encoding on write. JSON files accept comments and trailing commas. Some mixed Razor constructs retain their internal formatting. See the [remaining project test failures](benchmarks/remaining.md). XML DTDs are unsupported. Atomic replacements preserve file permissions, but can change ownership and extended metadata.
+This is an early release. Unsupported or incomplete syntax can fail formatting. Interpolated strings and conditional compilation sections can retain their original layout. Razor files with `@preservewhitespace true` skip layout changes. Ambiguous embedded scripts and styles can be preserved as written. Check rendered pages where whitespace matters. Editor buffers use UTF-8. Disk files can also use BOM-marked UTF-16 in either byte order. The CLI preserves that encoding on write. JSON files accept comments and trailing commas. Some mixed Razor constructs retain their internal formatting, such as `<text>` blocks whose content shares a line with the tags. See the [remaining project test failures](benchmarks/remaining.md). XML DTDs are unsupported. Atomic replacements preserve file permissions, but can change ownership and extended metadata.
 
 ## Versions and layout changes
 
@@ -207,6 +207,52 @@ A formatter update should never surprise you with a large diff. Indentforge foll
 - **From 1.0 on**, the layout changes at most once a year.
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
+
+### 0.4.0 (not released yet)
+
+**Razor:** long `@(...)` expressions and C# in attributes wrap like other C#. `@code` blocks with markup inside, such as templates and `RenderTreeBuilder` methods, are now formatted. Before, one `@<p>` left the whole block as it was. Elements inside loose text are indented from their own line.
+
+```diff
+-<Grid
+-    Items="@(items.Where(x => x.IsOpen && x.Total > minimum).OrderByDescending(x => x.Total).Select(x => x.Name))" />
+-@code {
+-RenderFragment<Item> Row=item=>@<div>
+-   <b>@item.Name</b></div>;
++<Grid
++    Items="@(items
++        .Where(x => x.IsOpen && x.Total > minimum)
++        .OrderByDescending(x => x.Total)
++        .Select(x => x.Name))" />
++@code
++{
++    RenderFragment<Item> Row = item => @<div>
++        <b>@item.Name</b>
++    </div>;
+ }
+```
+
+**Ternaries:** a chain that is too long breaks at every step, and a condition on several lines no longer shares its last line with the results. Ternaries that fit stay on one line.
+
+```diff
+ var label = connection.IsLoading
+     ? "Loading the data"
+     : connection.HasError
+         ? "Something failed"
+-        : connection.IsReady ? "Ready to go" : "Idle";
++        : connection.IsReady
++            ? "Ready to go"
++            : "Idle";
+```
+
+**Braces:** patterns in `switch` arms and collection entries after a comment stay on one line if they fit.
+
+```diff
+-    {
+-        Total: > 1000,
+-        Customer.IsActive: true
+-    } => 0.2m,
++    { Total: > 1000, Customer.IsActive: true } => 0.2m,
+```
 
 ### 0.3.0
 
