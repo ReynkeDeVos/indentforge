@@ -1,28 +1,28 @@
-# RazorForge
+# Indentforge
 
-**One formatter for C#, Razor and Blazor.** Save a `.razor` file and RazorForge wraps the component attributes and the C# inside `@code`. Move the method into a `.cs` file and it wraps the same way.
+**One formatter for C#, Razor and Blazor.** Save a `.razor` file and Indentforge wraps the component attributes and the C# inside `@code`. Move the method into a `.cs` file and it wraps the same way.
 
-[Editor setup](#set-up-your-editor) · [CLI and CI](#cli-and-ci) · [Switch a project](docs/adopting.md) · [Benchmarks](#how-fast-is-it) · [Releases](https://github.com/ReynkeDeVos/razorforge/releases)
+[Editor setup](#set-up-your-editor) · [CLI and CI](#cli-and-ci) · [Switch a project](docs/adopting.md) · [Benchmarks](#how-fast-is-it) · [Releases](https://github.com/ReynkeDeVos/indentforge/releases)
 
 **Watch what changes on save.** Follow a Blazor click handler, inline CSS and a C# method as they reformat in place. Unmute for the keystrokes and original soundtrack.
 
 https://github.com/user-attachments/assets/4b68a62b-cf81-4f32-8970-de569b1e728e
 
-[Demo and audio credits](docs/audio-credits.md)
+The video still shows the old name, RazorForge. [Demo and audio credits](docs/audio-credits.md)
 
-## Why RazorForge?
+## Why Indentforge?
 
-A Blazor component can mix markup, C# expressions and a whole class body. RazorForge formats them together. It takes an unsaved buffer over stdin, returns the result on stdout and runs in CI without loading a solution. Keep Roslyn for completion, diagnostics and refactoring.
+A Blazor component can mix markup, C# expressions and a whole class body. Indentforge formats them together. It takes an unsaved buffer over stdin, returns the result on stdout and runs in CI without loading a solution. Keep Roslyn for completion, diagnostics and refactoring.
 
 The Rust binary includes [CSharpier](https://csharpier.com/)-inspired C# formatting and [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html)-inspired web defaults. Start with 100 columns, four spaces for C# and Razor, and two for web files.
 
 <details>
 <summary><strong>Try the example from the video</strong></summary>
 
-The demo uses 42 columns to make wrapping easy to see. Paste this into a shell with RazorForge installed.
+The demo uses 42 columns to make wrapping easy to see. Paste this into a shell with Indentforge installed.
 
 ```sh
-razorforge --width 42 --stdin-filepath Orders.razor <<'RAZOR'
+indentforge --width 42 --stdin-filepath Orders.razor <<'RAZOR'
 <button class="add-two" @onclick="()=>Add(2)">
     Add two. Total: $@(price*qty)
 </button>
@@ -36,7 +36,7 @@ void Add(int n){qty+=n;}
 RAZOR
 ```
 
-RazorForge prints the result without writing a file.
+Indentforge prints the result without writing a file.
 
 ```razor
 <button
@@ -64,17 +64,17 @@ RazorForge prints the result without writing a file.
 </details>
 
 <details>
-<summary><strong>Compare RazorForge with 16 alternatives</strong></summary>
+<summary><strong>Compare Indentforge with 16 alternatives</strong></summary>
 
-**Already happy with Rider?** Its integrated C# and Razor formatter is a strong choice, especially for teams with ReSharper rules. [CleanupCode](https://www.jetbrains.com/help/resharper/CleanupCode.html) brings that tooling to project files and CI. Its documented workflow works on disk. RazorForge takes unsaved buffers over stdin and returns formatted text on stdout without loading a solution. It supports a subset of EditorConfig and cannot promise a clean Rider check.
+**Already happy with Rider?** Its integrated C# and Razor formatter is a strong choice, especially for teams with ReSharper rules. [CleanupCode](https://www.jetbrains.com/help/resharper/CleanupCode.html) brings that tooling to project files and CI. Its documented workflow works on disk. Indentforge takes unsaved buffers over stdin and returns formatted text on stdout without loading a solution. It supports a subset of EditorConfig and cannot promise a clean Rider check.
 
-**CSharpier + RazorFmt** is a good combination for teams that want CSharpier’s exact C# style and Roslyn formatting in Razor. RazorForge uses the same wrapping rules in both places. Some complex templates still fail. [See the large-project tests](benchmarks/README.md).
+**CSharpier + RazorFmt** is a good combination for teams that want CSharpier’s exact C# style and Roslyn formatting in Razor. Indentforge uses the same wrapping rules in both places. Some complex templates still fail. [See the large-project tests](benchmarks/README.md).
 
 ✅ Supported · ◐ Partial, optional or delegated · 🧪 Experimental · ❌ Outside the documented scope · ? Unconfirmed · — No Razor support
 
 | Formatter | .cs | .razor | .cshtml | XML / .csproj | Wrap C# | Wrap C# in Razor | Indent Razor HTML | Wrap attributes by width | Razor expressions | Inline JS / CSS | Web files¹ | JSON | YAML | EditorConfig | Opinionated | VS Code | CLI |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **RazorForge** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ | ◐ | ✅ | ✅ | ✅ | ◐ | ✅ | ✅ | ✅ |
+| **Indentforge** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ | ◐ | ✅ | ✅ | ✅ | ◐ | ✅ | ✅ | ✅ |
 | [Roslyn + Razor tooling](https://github.com/dotnet/razor) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ? | ✅ | ? | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ◐ |
 | [dotnet format](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-format) | ✅ | ❌ | ❌ | ❌ | ❌ | — | — | — | — | — | ❌ | ❌ | ❌ | ✅ | ❌ | — | ✅ |
 | [CSharpier](https://csharpier.com/docs/Configuration) | ✅ | ❌ | ❌ | ✅ | ✅ | — | — | — | — | — | ❌ | ❌ | ❌ | ◐ | ✅ | ✅ | ✅ |
@@ -109,7 +109,7 @@ Based on the linked documentation in December 2026. Rows that name multiple tool
 | CI and deployment | `.yaml` `.yml` (GitHub Actions, GitLab CI, Docker Compose) |
 | Pages, styles and interop | `.html` `.htm` `.css` `.scss` `.js` `.mjs` `.cjs` `.ts` `.mts` `.cts` |
 
-That includes `Directory.Build.props`, `Directory.Packages.props`, `NuGet.Config`, `global.json`, `appsettings.*.json`, `launchSettings.json`, `Counter.razor.css` and [`Counter.razor.js`](https://learn.microsoft.com/en-us/aspnet/core/blazor/javascript-interoperability/location-of-javascript). TypeScript is optional source for projects that compile it to JavaScript. RazorForge does no compilation.
+That includes `Directory.Build.props`, `Directory.Packages.props`, `NuGet.Config`, `global.json`, `appsettings.*.json`, `launchSettings.json`, `Counter.razor.css` and [`Counter.razor.js`](https://learn.microsoft.com/en-us/aspnet/core/blazor/javascript-interoperability/location-of-javascript). TypeScript is optional source for projects that compile it to JavaScript. Indentforge does no compilation.
 
 [EditorConfig](REFERENCE.md#editorconfig) is read for settings. Classic `.sln` and INI files are outside the formatter’s scope.
 
@@ -123,7 +123,7 @@ Works on Windows, macOS and Linux, on x64 and Arm64. The extensions for Visual S
 <summary><strong>Copy a setup prompt for an AI assistant</strong></summary>
 
 ```text
-Set up https://github.com/ReynkeDeVos/razorforge for [editor] on this machine.
+Set up https://github.com/ReynkeDeVos/indentforge for [editor] on this machine.
 Check the OS, CPU and existing formatter settings first. Use the official
 release for this host and the README’s editor-specific setup. Avoid a
 separate CLI if the editor already bundles it. Preserve my settings, merge
@@ -136,14 +136,14 @@ Verify format on save with a temporary .razor file. Do not reformat my project.
 <details>
 <summary><strong>Visual Studio 18.11 LTS or newer</strong></summary>
 
-[Download the VSIX](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-visualstudio-0.3.0.vsix), close Visual Studio and open the file. Then turn on **Tools → Options → RazorForge → General → Format on save**, or run **Edit → Format with RazorForge**.
+[Download the VSIX](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-visualstudio-0.3.0.vsix), close Visual Studio and open the file. Then turn on **Tools → Options → Indentforge → General → Format on save**, or run **Edit → Format with Indentforge**.
 
 </details>
 
 <details>
 <summary><strong>Rider and IntelliJ IDEA 2026.3 or newer</strong></summary>
 
-[Download the plugin ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-jetbrains-0.3.0.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Then turn on **Settings → Tools → Actions on Save → Format with RazorForge**, or run **Tools → Format with RazorForge**.
+[Download the plugin ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-jetbrains-0.3.0.zip) and leave it zipped. In **Settings → Plugins → ⚙ → Install Plugin from Disk…**, select the ZIP. Then turn on **Settings → Tools → Actions on Save → Format with Indentforge**, or run **Tools → Format with Indentforge**.
 
 </details>
 
@@ -154,18 +154,18 @@ Download the VSIX for your system, then open **Extensions → … → Install fr
 
 | | x64 | Arm64 |
 | --- | --- | --- |
-| Windows | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-windows-x64.vsix) | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-windows-arm64.vsix) |
-| macOS | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-macos-x64.vsix) | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-macos-arm64.vsix) |
-| Linux | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-linux-x64.vsix) | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-linux-arm64.vsix) |
-| Alpine containers | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-alpine-x64.vsix) | [Download](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-alpine-arm64.vsix) |
+| Windows | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-arm64.vsix) |
+| macOS | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-arm64.vsix) |
+| Linux | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-arm64.vsix) |
+| Alpine containers | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-alpine-x64.vsix) | [Download](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-alpine-arm64.vsix) |
 
 On macOS and Linux, this does the same.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.3.0/install.sh | sh -s -- vscode
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- vscode
 ```
 
-Choose **Format Document With… → Configure Default Formatter… → RazorForge** for each language. Turn on [Editor → Format On Save](editors/vscode/README.md).
+Choose **Format Document With… → Configure Default Formatter… → Indentforge** for each language. Turn on [Editor → Format On Save](editors/vscode/README.md).
 
 </details>
 
@@ -173,10 +173,10 @@ Choose **Format Document With… → Configure Default Formatter… → RazorFor
 <summary><strong>Neovim 0.10+</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.3.0/install.sh | sh -s -- nvim
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- nvim
 ```
 
-Restart Neovim. Save a file or run `:RazorForge`. No plugin manager required. If you already use Conform, see the [manual setup](editors/README.md#neovim).
+Restart Neovim. Save a file or run `:Indentforge`. No plugin manager required. If you already use Conform, see the [manual setup](editors/README.md#neovim).
 
 </details>
 
@@ -184,7 +184,7 @@ Restart Neovim. Save a file or run `:RazorForge`. No plugin manager required. If
 <summary><strong>LazyVim</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.3.0/install.sh | sh -s -- lazyvim
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- lazyvim
 ```
 
 Restart LazyVim and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. If autoformat is off, run `:lua vim.b.autoformat = true` for this buffer. Use `<leader>cf` for a manual pass. This uses LazyVim’s Conform setup. Skip the plain Neovim installer.
@@ -195,7 +195,7 @@ Restart LazyVim and press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save. If autoformat 
 <summary><strong>Zed</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.3.0/install.sh | sh -s -- zed
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- zed
 ```
 
 Restart Zed and save a file. Enable the [language extensions](editors/README.md#zed) you use. Razor files use HTML highlighting.
@@ -206,7 +206,7 @@ Restart Zed and save a file. Enable the [language extensions](editors/README.md#
 <summary><strong>Helix</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.3.0/install.sh | sh -s -- helix
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- helix
 ```
 
 Restart Helix and save a file or run `:format`. The built-in external formatter needs no plugin.
@@ -216,9 +216,9 @@ Restart Helix and save a file or run `:format`. The built-in external formatter 
 ## CLI and CI
 
 ```sh
-razorforge diff .     # Preview changes
-razorforge format .   # Apply them
-razorforge check .    # CI exits 0 if clean, 1 for changes, 2 on error
+indentforge diff .     # Preview changes
+indentforge format .   # Apply them
+indentforge check .    # CI exits 0 if clean, 1 for changes, 2 on error
 ```
 
 Files that were already clean are skipped the next time, which makes repeated runs at least ten times faster. `--no-cache` turns that off. [How the cache works](REFERENCE.md#cache).
@@ -226,12 +226,12 @@ Files that were already clean are skipped the next time, which makes repeated ru
 <details>
 <summary><strong>Install as a .NET tool · needs the .NET 10 SDK or newer</strong></summary>
 
-[Download the `.nupkg` for your system](https://github.com/ReynkeDeVos/razorforge/releases/tag/v0.3.0) and `RazorForge.0.3.0.nupkg` into one folder.
+[Download the `.nupkg` for your system](https://github.com/ReynkeDeVos/indentforge/releases/tag/v0.3.0) and `Indentforge.0.3.0.nupkg` into one folder.
 
 ```sh
 dotnet new tool-manifest
-dotnet tool install RazorForge --add-source ./that-folder
-dotnet razorforge check .
+dotnet tool install Indentforge --add-source ./that-folder
+dotnet indentforge check .
 ```
 
 </details>
@@ -240,7 +240,7 @@ dotnet razorforge check .
 <summary><strong>Install with mise</strong></summary>
 
 ```sh
-mise use -g github:ReynkeDeVos/razorforge
+mise use -g github:ReynkeDeVos/indentforge
 ```
 
 Replace `-g` with `--pin` to pin the resolved version in this project.
@@ -253,8 +253,8 @@ By default, mise skips releases less than 24 hours old. If `minimum_release_age`
 <summary><strong>Install with Homebrew · macOS or Linux</strong></summary>
 
 ```sh
-brew tap reynkedevos/razorforge https://github.com/ReynkeDeVos/razorforge
-brew install reynkedevos/razorforge/razorforge
+brew tap reynkedevos/indentforge https://github.com/ReynkeDeVos/indentforge
+brew install reynkedevos/indentforge/indentforge
 ```
 
 </details>
@@ -263,7 +263,7 @@ brew install reynkedevos/razorforge/razorforge
 <summary><strong>Install with the shell script · macOS or Linux</strong></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/razorforge/v0.3.0/install.sh | sh -s -- cli
+curl -fsSL https://raw.githubusercontent.com/ReynkeDeVos/indentforge/v0.3.0/install.sh | sh -s -- cli
 ```
 
 Installs to `~/.local/bin`. Keep that directory on your PATH.
@@ -275,11 +275,11 @@ Installs to `~/.local/bin`. Keep that directory on your PATH.
 
 | | x64 | Arm64 |
 | --- | --- | --- |
-| Windows | [ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-windows-x64.zip) | [ZIP](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-windows-arm64.zip) |
-| macOS | [Archive](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-macos-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-macos-arm64.tar.gz) |
-| Linux | [Archive](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-linux-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge-0.3.0-linux-arm64.tar.gz) |
+| Windows | [ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-x64.zip) | [ZIP](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-windows-arm64.zip) |
+| macOS | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-arm64.tar.gz) |
+| Linux | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-x64.tar.gz) | [Archive](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-arm64.tar.gz) |
 
-Extract `razorforge` into a directory on your PATH. To check that GitHub built the file from this repository, run `gh attestation verify FILE -R ReynkeDeVos/razorforge`. There are also [checksums](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/SHA256SUMS) and a [list of components](https://github.com/ReynkeDeVos/razorforge/releases/download/v0.3.0/razorforge.cdx.json).
+Extract `indentforge` into a directory on your PATH. To check that GitHub built the file from this repository, run `gh attestation verify FILE -R ReynkeDeVos/indentforge`. There are also [checksums](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/SHA256SUMS) and a [list of components](https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge.cdx.json).
 
 </details>
 
@@ -289,27 +289,27 @@ Extract `razorforge` into a directory on your PATH. To check that GitHub built t
 Requires stable Rust and a C compiler.
 
 ```sh
-cargo install --locked --git https://github.com/ReynkeDeVos/razorforge --tag v0.3.0
+cargo install --locked --git https://github.com/ReynkeDeVos/indentforge --tag v0.3.0
 ```
 
 </details>
 
 ## Project settings
 
-Keep snapshots and deliberate syntax errors out of format-on-save and CI with [`.razorforgeignore`](REFERENCE.md#ignoring-files). Put one Git-style pattern per line in the project root.
+Keep snapshots and deliberate syntax errors out of format-on-save and CI with [`.indentforgeignore`](REFERENCE.md#ignoring-files). Put one Git-style pattern per line in the project root.
 
 ```gitignore
 **/Snapshots/
 **/*.generated.cs
 ```
 
-To keep a hand-formatted C# statement or member, put `// razorforge-ignore` above it. For Razor markup, put `@* razorforge-ignore *@` above the element or component. [Inline ignores](REFERENCE.md#inline-ignores) also support ranges, XML elements and existing CSharpier comments.
+To keep a hand-formatted C# statement or member, put `// indentforge-ignore` above it. For Razor markup, put `@* indentforge-ignore *@` above the element or component. [Inline ignores](REFERENCE.md#inline-ignores) also support ranges, XML elements and existing CSharpier comments.
 
-No config file is required. To start from a [preset](REFERENCE.md#presets-and-sorting), run `razorforge init --help`. Editors and CI share the same `.editorconfig`. [Sorting named JS and TS imports and exports](REFERENCE.md#presets-and-sorting) is opt-in.
+No config file is required. To start from a [preset](REFERENCE.md#presets-and-sorting), run `indentforge init --help`. Editors and CI share the same `.editorconfig`. [Sorting named JS and TS imports and exports](REFERENCE.md#presets-and-sorting) is opt-in.
 
 ## How fast is it?
 
-[![Bar chart of median formatting times on MudBlazor. 682 C# files: RazorForge 0.31 s, CSharpier 2.9 s, dotnet format 4.2 s, ReSharper CleanupCode 53 s. Again with nothing changed and caches on: RazorForge 0.01 s, CSharpier 0.26 s, dotnet format 4.6 s without a cache, ReSharper 42 s. 159 Razor files: RazorForge 0.06 s, RazorFmt 1.4 s.](docs/benchmarks.png)](benchmarks/README.md)
+[![Bar chart of median formatting times on MudBlazor. 682 C# files: Indentforge 0.31 s, CSharpier 2.9 s, dotnet format 4.2 s, ReSharper CleanupCode 53 s. Again with nothing changed and caches on: Indentforge 0.01 s, CSharpier 0.26 s, dotnet format 4.6 s without a cache, ReSharper 42 s. 159 Razor files: Indentforge 0.06 s, RazorFmt 1.4 s.](docs/benchmarks.png)](benchmarks/README.md)
 
 These timings use fresh processes on the same sources. In the first group, CSharpier ran without its cache and dotnet format found no whitespace to change. ReSharper loaded a solution. These numbers include startup and say little about an already running Rider session.
 
@@ -317,13 +317,13 @@ These timings use fresh processes on the same sources. In the first group, CShar
 
 | Command | Without cache | With its own cache |
 | --- | ---: | ---: |
-| RazorForge 0.2.0, `--cache` | 170 ms | **11 ms** |
+| Indentforge 0.2.0, `--cache` | 170 ms | **11 ms** |
 | CSharpier 1.4.3, on by default | 1.56 s | 262 ms |
 | dotnet format whitespace, folder mode | 4.63 s | no cache |
 | dotnet format whitespace, project mode | 5.37 s | no cache |
 | ReSharper CleanupCode 2026.3.2, always on | 45.7 s | 41.7 s |
 
-Since 0.3.0, RazorForge uses its cache by default too. [How it works](REFERENCE.md#cache) · [How we measured](benchmarks/README.md#how-much-does-a-cache-help).
+Since 0.3.0, Indentforge uses its cache by default too. [How it works](REFERENCE.md#cache) · [How we measured](benchmarks/README.md#how-much-does-a-cache-help).
 
 **Coverage** · We ran 0.1.5 twice on 29,215 files from MudBlazor, Orchard Core and ASP.NET Core. Only [two intentionally broken test files](benchmarks/remaining.md) raised errors. The second pass produced no further edits. [Test results and benchmark method](benchmarks/README.md).
 

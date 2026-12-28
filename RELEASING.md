@@ -20,21 +20,21 @@ Open VSX and JetBrains want the first version by hand, with the files from the G
 gh variable set PUBLISH --body "nuget vscode open-vsx visual-studio jetbrains"
 ```
 
-Where a site asks for the GitHub repository, enter owner `ReynkeDeVos`, repository `razorforge`, workflow `publish.yml` and no environment.
+Where a site asks for the GitHub repository, enter owner `ReynkeDeVos`, repository `indentforge`, workflow `publish.yml` and no environment.
 
 | Site | Name in `PUBLISH` | Setup |
 | --- | --- | --- |
-| [NuGet](https://www.nuget.org) | `nuget` | Sign in, open **Trusted Publishing** in the user menu and add the repository. Set `gh variable set NUGET_USER --body YOUR_PROFILE_NAME`. If NuGet refuses the first version, upload all `.nupkg` files by hand, `RazorForge.0.3.0.nupkg` last. |
-| [VS Code Marketplace](https://marketplace.visualstudio.com/manage) | `vscode` | Create the publisher `razorforge` and add the repository under **Trusted Publishing**. The workflow sends the first version too, because the website cannot take one version for several systems. |
-| [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage) | `visual-studio` | Same publisher, same policy. If the workflow cannot create the first version, upload `razorforge-visualstudio-*.vsix` by hand, with the internal name `RazorForge` and the text from [README.md](editors/visualstudio/README.md). |
-| [Open VSX](https://open-vsx.org) | `open-vsx` | [Create an Eclipse account and sign the agreement](https://github.com/eclipse-openvsx/openvsx/wiki/Publishing-Extensions). Create the namespace `razorforge` and publish the first version with a token. [Claim the namespace](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access), then add the repository under **Settings → Trusted Publishers** and delete the token. |
-| [JetBrains Marketplace](https://plugins.jetbrains.com) | `jetbrains` | Create a vendor profile and upload `razorforge-jetbrains-*.zip`. JetBrains reviews it. Then create a token under **My Tokens** and run `gh secret set JETBRAINS_TOKEN`. |
+| [NuGet](https://www.nuget.org) | `nuget` | Sign in, open **Trusted Publishing** in the user menu and add the repository. Set `gh variable set NUGET_USER --body YOUR_PROFILE_NAME`. If NuGet refuses the first version, upload all `.nupkg` files by hand, `Indentforge.0.3.0.nupkg` last. |
+| [VS Code Marketplace](https://marketplace.visualstudio.com/manage) | `vscode` | Create the publisher `indentforge` and add the repository under **Trusted Publishing**. The workflow sends the first version too, because the website cannot take one version for several systems. |
+| [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage) | `visual-studio` | Same publisher, same policy. If the workflow cannot create the first version, upload `indentforge-visualstudio-*.vsix` by hand, with the internal name `Indentforge` and the text from [README.md](editors/visualstudio/README.md). |
+| [Open VSX](https://open-vsx.org) | `open-vsx` | [Create an Eclipse account and sign the agreement](https://github.com/eclipse-openvsx/openvsx/wiki/Publishing-Extensions). Create the namespace `indentforge` and publish the first version with a token. [Claim the namespace](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access), then add the repository under **Settings → Trusted Publishers** and delete the token. |
+| [JetBrains Marketplace](https://plugins.jetbrains.com) | `jetbrains` | Create a vendor profile and upload `indentforge-jetbrains-*.zip`. JetBrains reviews it. Then create a token under **My Tokens** and run `gh secret set JETBRAINS_TOKEN`. |
 
-If another publisher already owns the name `razorforge`, change `publisher` in `editors/vscode/package.json` and `editors/visualstudio/publish.json`, and `editor.defaultFormatter` in `editors/vscode/README.md`.
+If another publisher already owns the name `indentforge`, change `publisher` in `editors/vscode/package.json` and `editors/visualstudio/publish.json`, and `editor.defaultFormatter` in `editors/vscode/README.md`.
 
 ## Sign the Windows files
 
-Without a signature, Windows SmartScreen can warn about a downloaded `razorforge.exe`, and some companies block it. [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) costs about $10 a month and checks your identity first.
+Without a signature, Windows SmartScreen can warn about a downloaded `indentforge.exe`, and some companies block it. [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) costs about $10 a month and checks your identity first.
 
 1. Create the signing account and a **Public Trust** certificate profile.
 2. Let GitHub sign in to Azure [without a password](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect) and give that identity the role **Artifact Signing Certificate Profile Signer**.

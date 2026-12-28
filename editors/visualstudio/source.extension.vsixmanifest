@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
   <Metadata>
-    <Identity Id="RazorForge.3f0f5f6e-6a3b-4a57-9a4c-6f3a1c0f6d52" Version="@version@" Language="en-US" Publisher="ReynkeDeVos" />
-    <DisplayName>RazorForge</DisplayName>
+    <Identity Id="Indentforge.3f0f5f6e-6a3b-4a57-9a4c-6f3a1c0f6d52" Version="@version@" Language="en-US" Publisher="ReynkeDeVos" />
+    <DisplayName>Indentforge</DisplayName>
     <Description xml:space="preserve">One formatter for C#, Razor, Blazor, MSBuild and web files, with format on save. The formatter is included.</Description>
-    <MoreInfo>https://github.com/ReynkeDeVos/razorforge</MoreInfo>
+    <MoreInfo>https://github.com/ReynkeDeVos/indentforge</MoreInfo>
     <License>LICENSE.txt</License>
-    <ReleaseNotes>https://github.com/ReynkeDeVos/razorforge/releases</ReleaseNotes>
+    <ReleaseNotes>https://github.com/ReynkeDeVos/indentforge/releases</ReleaseNotes>
     <Icon>icon.png</Icon>
     <PreviewImage>icon.png</PreviewImage>
     <Tags>csharp, razor, blazor, formatter, format on save</Tags>

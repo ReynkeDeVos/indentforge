@@ -13,15 +13,15 @@ using Microsoft.VisualStudio.Text.Differencing;
 using Microsoft.VisualStudio.TextManager.Interop;
 using Task = System.Threading.Tasks.Task;
 
-namespace RazorForge;
+namespace Indentforge;
 
-/// <summary>Tools | Options | RazorForge.</summary>
+/// <summary>Tools | Options | Indentforge.</summary>
 [Guid("1f0774d5-1d95-49c7-9dfd-1a9c47a85ade")] // Otherwise it changes with every version.
 public sealed class Options : DialogPage
 {
     [Category("Formatting")]
     [DisplayName("Format on save")]
-    [Description("Format supported files with RazorForge every time they are saved.")]
+    [Description("Format supported files with Indentforge every time they are saved.")]
     public bool FormatOnSave { get; set; }
 }
 
@@ -30,8 +30,8 @@ public sealed class Options : DialogPage
 [ProvideAutoLoad(VSConstants.UICONTEXT.SolutionExists_string, PackageAutoLoadFlags.BackgroundLoad)]
 [ProvideAutoLoad(VSConstants.UICONTEXT.FolderOpened_string, PackageAutoLoadFlags.BackgroundLoad)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
-[ProvideOptionPage(typeof(Options), "RazorForge", "General", 0, 0, supportsAutomation: true)]
-public sealed class RazorForgePackage : AsyncPackage, IVsRunningDocTableEvents3
+[ProvideOptionPage(typeof(Options), "Indentforge", "General", 0, 0, supportsAutomation: true)]
+public sealed class IndentforgePackage : AsyncPackage, IVsRunningDocTableEvents3
 {
     private static readonly Guid Commands = new("7f1f3f0b-1f0b-4b6e-9f0e-2d2b9a3c5e84");
     private const int FormatCommand = 0x0100;
@@ -154,7 +154,7 @@ public sealed class RazorForgePackage : AsyncPackage, IVsRunningDocTableEvents3
     private void Report(Exception e)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        ((IVsStatusbar?)GetService(typeof(SVsStatusbar)))?.SetText("RazorForge: " + e.Message);
+        ((IVsStatusbar?)GetService(typeof(SVsStatusbar)))?.SetText("Indentforge: " + e.Message);
     }
 
     public int OnAfterFirstDocumentLock(uint cookie, uint type, uint reads, uint edits) =>

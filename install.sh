@@ -2,12 +2,12 @@
 # Install one release into user-owned paths. Never replace an editor config.
 set -eu
 version=0.3.0
-base=${RAZORFORGE_DOWNLOADS:-https://github.com/ReynkeDeVos/razorforge/releases/download/v$version}
+base=${INDENTFORGE_DOWNLOADS:-https://github.com/ReynkeDeVos/indentforge/releases/download/v$version}
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
-dir=${XDG_DATA_HOME:-"$HOME/.local/share"}/razorforge/$version
+dir=${XDG_DATA_HOME:-"$HOME/.local/share"}/indentforge/$version
 case "${1:-}" in
-  nvim) dest="$config/${NVIM_APPNAME:-nvim}/plugin/razorforge.lua"; src=neovim/razorforge.lua ;;
-  lazyvim) dest="$config/${NVIM_APPNAME:-nvim}/lua/plugins/razorforge.lua"; src=lazyvim/razorforge.lua ;;
+  nvim) dest="$config/${NVIM_APPNAME:-nvim}/plugin/indentforge.lua"; src=neovim/indentforge.lua ;;
+  lazyvim) dest="$config/${NVIM_APPNAME:-nvim}/lua/plugins/indentforge.lua"; src=lazyvim/indentforge.lua ;;
   helix) dest="$config/helix/languages.toml"; src=helix/languages.toml ;;
   zed) dest="$config/zed/settings.json"; src=zed/settings.json ;;
   cli|vscode) ;;
@@ -23,8 +23,8 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-asset=razorforge-$version-$platform.tar.gz
-if [ "$1" = vscode ]; then asset=razorforge-$version-$platform.vsix; fi
+asset=indentforge-$version-$platform.tar.gz
+if [ "$1" = vscode ]; then asset=indentforge-$version-$platform.vsix; fi
 curl -fsSL "$base/$asset" -o "$asset"
 curl -fsSL "$base/SHA256SUMS" | awk -v file="$asset" '$2 == file' > sum
 test -s sum
@@ -34,11 +34,11 @@ if [ "$1" = vscode ]; then
   exit
 fi
 tar -xzf "$asset"
-./razorforge --version
+./indentforge --version
 if [ "$1" = cli ]; then
   mkdir -p "$HOME/.local/bin"
-  install -m755 razorforge "$HOME/.local/bin/razorforge"
-  echo "Installed $HOME/.local/bin/razorforge. Make sure ~/.local/bin is on PATH."
+  install -m755 indentforge "$HOME/.local/bin/indentforge"
+  echo "Installed $HOME/.local/bin/indentforge. Make sure ~/.local/bin is on PATH."
   exit
 fi
 # The path is embedded in a double-quoted Lua, TOML or JSON string.
@@ -48,11 +48,11 @@ case "$dir" in
 esac
 case "$dir" in *[!a-zA-Z0-9_./' '-]*) echo 'Use a simple XDG_DATA_HOME path.' >&2; exit 1 ;; esac
 mkdir -p "$dir"
-install -m755 razorforge "$dir/razorforge"
-command=razorforge
+install -m755 indentforge "$dir/indentforge"
+command=indentforge
 if [ "$1" = helix ]; then
-  command=razorforge-helix
-  install -m755 editors/helix/razorforge-helix "$dir/$command"
+  command=indentforge-helix
+  install -m755 editors/helix/indentforge-helix "$dir/$command"
 fi
 mkdir -p "$(dirname "$dest")"
 sed "/command/s@\"$command\"@\"$dir/$command\"@g" "editors/$src" > snippet

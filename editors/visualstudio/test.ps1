@@ -5,7 +5,7 @@ $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $major = $vs.installationVersion.Split('.')[0]
 Write-Host "$($vs.displayName) $($vs.installationVersion)"
 
-$log = 'razorforge-vsix.log'
+$log = 'indentforge-vsix.log'
 $installer = Join-Path $vs.installationPath 'Common7\IDE\VSIXInstaller.exe'
 $process = Start-Process $installer "/quiet /logFile:$log /instanceIds:$($vs.instanceId) `"$(Resolve-Path $Vsix)`"" -PassThru -Wait
 if ($process.ExitCode -ne 0) {
@@ -21,7 +21,7 @@ function Retry([scriptblock]$action, [int]$seconds = 120) {
     }
 }
 
-$directory = Join-Path ([IO.Path]::GetTempPath()) 'RazorForge test'
+$directory = Join-Path ([IO.Path]::GetTempPath()) 'Indentforge test'
 Remove-Item $directory -Recurse -Force -ErrorAction Ignore
 New-Item $directory -ItemType Directory | Out-Null
 $dte = New-Object -ComObject "VisualStudio.DTE.$major.0"
@@ -49,14 +49,14 @@ try {
     $messy = "class A{string s=`"$([char]0x3BB)`";}`r`n"
     $clean = "class A`n{`n    string s = `"$([char]0x3BB)`";`n}`n"
     Save 'Off.cs' $messy $messy.Replace("`r`n", "`n")
-    Save 'Command.cs' $messy $clean { Retry { $dte.ExecuteCommand('Edit.FormatWithRazorForge') } }
-    Retry { $dte.Properties('RazorForge', 'General').Item('FormatOnSave').Value = $true }
+    Save 'Command.cs' $messy $clean { Retry { $dte.ExecuteCommand('Edit.FormatWithIndentforge') } }
+    Retry { $dte.Properties('Indentforge', 'General').Item('FormatOnSave').Value = $true }
     Save 'On.cs' $messy $clean
     Save 'On.razor' "<p  class=`"a`" >`r`n@(1+2)</p>`r`n" "<p class=`"a`">`n@(1 + 2)</p>`n"
     Save 'Broken.cs' "class A{`r`n" "class A{`n"
     Write-Host 'The Visual Studio extension works.'
 } finally {
     Get-Content (Join-Path $env:APPDATA "Microsoft\VisualStudio\$major.0_$($vs.instanceId)\ActivityLog.xml") -ErrorAction Ignore |
-        Select-String -Pattern 'RazorForge' -Context 2, 4 | Select-Object -First 20
+        Select-String -Pattern 'Indentforge' -Context 2, 4 | Select-Object -First 20
     try { $dte.Quit() } catch {}
 }

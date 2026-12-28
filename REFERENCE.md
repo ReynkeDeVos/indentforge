@@ -1,4 +1,4 @@
-# RazorForge reference
+# Indentforge reference
 
 ## CLI
 
@@ -6,15 +6,15 @@ Build with stable Rust, Cargo and a C compiler for the Tree-sitter grammars.
 
 ```sh
 cargo install --locked --path .
-razorforge Pages/Counter.razor             # print the result
-razorforge diff .                          # preview changes
-razorforge format .                        # format in place
-razorforge check .                         # verify in CI
-razorforge list-files .                    # inspect the scan
-razorforge print-config Pages/Counter.razor # resolved options as JSON
-razorforge init                            # create a new .editorconfig
-razorforge completions bash                # also zsh, fish, powershell and elvish
-razorforge --width 80 --stdin-filepath Pages/Counter.razor < Pages/Counter.razor
+indentforge Pages/Counter.razor             # print the result
+indentforge diff .                          # preview changes
+indentforge format .                        # format in place
+indentforge check .                         # verify in CI
+indentforge list-files .                    # inspect the scan
+indentforge print-config Pages/Counter.razor # resolved options as JSON
+indentforge init                            # create a new .editorconfig
+indentforge completions bash                # also zsh, fish, powershell and elvish
+indentforge --width 80 --stdin-filepath Pages/Counter.razor < Pages/Counter.razor
 ```
 
 Use `--help` or `--version` to inspect the installed CLI. `format` (aliases `fmt` and `write`) requires explicit paths. `check`, `diff` and `list-files` default to the current directory. Use `--jobs 4` to limit workers, `--verbose` for timing or `check --quiet` for errors only. The original modes `--check`, `--diff` and `--write` also work.
@@ -25,24 +25,24 @@ Check and diff exit with **0** for clean, **1** for changes and **2** for errors
 
 ## Cache
 
-RazorForge remembers which files were already clean and skips them the next time `check`, `diff` or `format` runs. This is on by default and makes repeated runs over the same project at least ten times faster.
+Indentforge remembers which files were already clean and skips them the next time `check`, `diff` or `format` runs. This is on by default and makes repeated runs over the same project at least ten times faster.
 
-A file is formatted again when its content, name, resolved settings or the RazorForge version changes. You never need to clear the cache after editing `.editorconfig`. Files with conditional .NET template blocks are always formatted. Only files that need no change are remembered, so the first run after a large reformat still takes the full time.
+A file is formatted again when its content, name, resolved settings or the Indentforge version changes. You never need to clear the cache after editing `.editorconfig`. Files with conditional .NET template blocks are always formatted. Only files that need no change are remembered, so the first run after a large reformat still takes the full time.
 
 | Option | Effect |
 | --- | --- |
-| `--no-cache` | Formats every file again. Use it for a final check before a release or when you change RazorForge itself. |
+| `--no-cache` | Formats every file again. Use it for a final check before a release or when you change Indentforge itself. |
 | `--cache FILE` | Keeps the list in `FILE` instead. Its directory must already exist. Do not commit the file. |
 
 All projects share one small file that holds only hashes. You can delete it at any time.
 
 | System | Location |
 | --- | --- |
-| Linux | `$XDG_CACHE_HOME/razorforge/clean-files`, or `~/.cache/razorforge/clean-files` |
-| macOS | `~/Library/Caches/razorforge/clean-files` |
-| Windows | `%LOCALAPPDATA%\razorforge\clean-files` |
+| Linux | `$XDG_CACHE_HOME/indentforge/clean-files`, or `~/.cache/indentforge/clean-files` |
+| macOS | `~/Library/Caches/indentforge/clean-files` |
+| Windows | `%LOCALAPPDATA%\indentforge\clean-files` |
 
-If that directory is missing or read-only, as in some containers, RazorForge formats every file and carries on.
+If that directory is missing or read-only, as in some containers, Indentforge formats every file and carries on.
 
 **Editors** · Format on save sends one unsaved buffer through `--stdin-filepath`. That takes milliseconds and does not use the cache.
 
@@ -51,15 +51,15 @@ If that directory is missing or read-only, as in some containers, RazorForge for
 ```yaml
 - uses: actions/cache@v6
   with:
-    path: ~/.cache/razorforge
-    key: razorforge-${{ runner.os }}-${{ github.run_id }}
-    restore-keys: razorforge-${{ runner.os }}-
-- run: razorforge check .
+    path: ~/.cache/indentforge
+    key: indentforge-${{ runner.os }}-${{ github.run_id }}
+    restore-keys: indentforge-${{ runner.os }}-
+- run: indentforge check .
 ```
 
 ## Ignoring files
 
-Put one Git-style pattern per line in `.razorforgeignore`. For example, to skip snapshots and generated C# clients while keeping one client in the formatter’s scope, use
+Put one Git-style pattern per line in `.indentforgeignore`. For example, to skip snapshots and generated C# clients while keeping one client in the formatter’s scope, use
 
 ```gitignore
 Snapshots/
@@ -69,40 +69,40 @@ Clients/*.cs
 
 `format`, `check`, `diff` and `list-files` skip matching files and directories even when named directly. Formatting a single ignored file to stdout or passing an ignored editor buffer through `--stdin-filepath` returns the original text. Use `--verbose` to see skipped inputs.
 
-Directory scans respect Git ignore rules and `.razorforgeignore`. They include YAML workflows in `.github/workflows/` and `.gitlab-ci.yml`. They skip other hidden entries, symlinks, common generated suffixes, minified JS/CSS, `bin`, `obj`, `target`, `dist`, `node_modules` and `wwwroot/lib`. Explicit files bypass other scan exclusions, including `.gitignore`.
+Directory scans respect Git ignore rules and `.indentforgeignore`. They include YAML workflows in `.github/workflows/` and `.gitlab-ci.yml`. They skip other hidden entries, symlinks, common generated suffixes, minified JS/CSS, `bin`, `obj`, `target`, `dist`, `node_modules` and `wwwroot/lib`. Explicit files bypass other scan exclusions, including `.gitignore`.
 
 ## Inline ignores
 
-Put `// razorforge-ignore` above a C# statement or member to keep its internal layout. This also works in C# blocks in Razor. Use `-start` and `-end` for several statements, members or object initializer entries. An optional reason follows a space and a hyphen.
+Put `// indentforge-ignore` above a C# statement or member to keep its internal layout. This also works in C# blocks in Razor. Use `-start` and `-end` for several statements, members or object initializer entries. An optional reason follows a space and a hyphen.
 
 ```csharp
-// razorforge-ignore - keep the coordinates together
+// indentforge-ignore - keep the coordinates together
 var origin = new Point( 0, 0 );
 
-// razorforge-ignore-start
+// indentforge-ignore-start
 var left  = new Point(-1, 0);
 var right = new Point( 1, 0);
-// razorforge-ignore-end
+// indentforge-ignore-end
 ```
 
 In `.razor` and `.cshtml` markup, use a Razor comment before the next element, component or Razor block. It preserves the contents too, including nested markup and expressions. [Razor comments](https://learn.microsoft.com/en-us/aspnet/core/mvc/views/razor#comments) stay out of rendered HTML.
 
 ```razor
-@* razorforge-ignore - keep this row together *@
+@* indentforge-ignore - keep this row together *@
 <tr><td>@item.Name</td><td>@item.Price</td></tr>
 
-@* razorforge-ignore-start *@
+@* indentforge-ignore-start *@
 <Cell Value="Min"     />
 <Cell Value="Maximum" />
-@* razorforge-ignore-end *@
+@* indentforge-ignore-end *@
 ```
 
-Keep both range markers under the same parent. RazorForge also recognizes `@* @formatter:off *@` and `@* @formatter:on *@` as a pair in Razor markup.
+Keep both range markers under the same parent. Indentforge also recognizes `@* @formatter:off *@` and `@* @formatter:on *@` as a pair in Razor markup.
 
 In XML and MSBuild files, use XML comments around a range or above the element to preserve, including its children.
 
 ```xml
-<!-- razorforge-ignore -->
+<!-- indentforge-ignore -->
 <ItemGroup><Compile Include="Example.cs" /></ItemGroup>
 ```
 
@@ -144,15 +144,15 @@ Run one command in a project without an existing `.editorconfig`. If you already
 
 | Command | C# and Razor layout |
 | --- | --- |
-| `razorforge init` | [Default](editorconfig.example) · four spaces, Allman braces, width 100 |
-| `razorforge init --preset google` | [Google-inspired](presets/google.editorconfig) · two spaces, same-line braces and `else`, width 100 |
-| `razorforge init --preset microsoft` | [ASP.NET Core-inspired](presets/microsoft.editorconfig) · four spaces, Allman braces, explicit newline settings, inherited width |
-| `razorforge init --preset openai` | [OpenAI .NET SDK](presets/openai.editorconfig) · Allman and explicit spacing from the SDK’s custom C# section, two spaces for XML |
-| `razorforge init --preset anthropic` | [Anthropic C# SDK](presets/anthropic.editorconfig) · Four spaces, CRLF |
-| `razorforge init --preset aws-lambda` | [AWS Lambda for .NET](presets/aws-lambda.editorconfig) · Four spaces, Allman, width 140, CRLF |
-| `razorforge init --preset unity-graphics` | [Unity Graphics](presets/unity-graphics.editorconfig) · Four spaces, LF |
-| `razorforge init --preset jetbrains-fsharp` | [JetBrains ReSharper F# plugin](presets/jetbrains-fsharp.editorconfig) · Two spaces, LF, applies the plugin’s C# settings |
-| `razorforge init --preset maui` | [.NET MAUI](presets/maui.editorconfig) · Tabs, Allman |
+| `indentforge init` | [Default](editorconfig.example) · four spaces, Allman braces, width 100 |
+| `indentforge init --preset google` | [Google-inspired](presets/google.editorconfig) · two spaces, same-line braces and `else`, width 100 |
+| `indentforge init --preset microsoft` | [ASP.NET Core-inspired](presets/microsoft.editorconfig) · four spaces, Allman braces, explicit newline settings, inherited width |
+| `indentforge init --preset openai` | [OpenAI .NET SDK](presets/openai.editorconfig) · Allman and explicit spacing from the SDK’s custom C# section, two spaces for XML |
+| `indentforge init --preset anthropic` | [Anthropic C# SDK](presets/anthropic.editorconfig) · Four spaces, CRLF |
+| `indentforge init --preset aws-lambda` | [AWS Lambda for .NET](presets/aws-lambda.editorconfig) · Four spaces, Allman, width 140, CRLF |
+| `indentforge init --preset unity-graphics` | [Unity Graphics](presets/unity-graphics.editorconfig) · Four spaces, LF |
+| `indentforge init --preset jetbrains-fsharp` | [JetBrains ReSharper F# plugin](presets/jetbrains-fsharp.editorconfig) · Two spaces, LF, applies the plugin’s C# settings |
+| `indentforge init --preset maui` | [.NET MAUI](presets/maui.editorconfig) · Tabs, Allman |
 
 These starting points cover a subset of [Google’s C# guide](https://google.github.io/styleguide/csharpguide.html) and [Microsoft’s ASP.NET Core settings](https://github.com/dotnet/aspnetcore/blob/main/.editorconfig). Each project preset links to its source in the first line. We extend selected C# layout settings to Razor. These are project examples, with no claim of company-wide rules, naming enforcement or exact vendor output. Check your diff before adopting a preset that changes line endings.
 
@@ -160,7 +160,7 @@ Import and export order is preserved by default. To alphabetize named JS and TS 
 
 ```ini
 [*.{js,mjs,cjs,ts,mts,cts}]
-razorforge_sort_named_imports_exports = true
+indentforge_sort_named_imports_exports = true
 ```
 
 This changes `import { z, a }` to `import { a, z }` and sorts named exports the same way. Module declarations stay in place to preserve side effects. C# `using` and Razor `@using` directives retain their order.
@@ -183,14 +183,14 @@ indent_size = 4
 csharp_new_line_before_open_brace = all
 
 [*.{razor,cshtml}]
-razorforge_wrap_attributes = true
+indentforge_wrap_attributes = true
 ```
 
 Supported properties include `tab_width`, `end_of_line`, `charset` (UTF-8 BOM handling), `max_line_length` (10–1000000, or `off` for a high limit), and the settings above. C# supports selected [spacing and newline options](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/csharp-formatting-options) for braces (all/none), else, catch, finally, commas, casts, operators, control keywords, calls, declarations and brackets. [The settings reader](src/config.rs) lists all recognized keys. Other options are ignored.
 
 ## Limits
 
-Under a directory containing `.template.config/template.json`, RazorForge handles conditional JSON and retries failed Razor templates branch by branch. It supports up to six distinct conditions (64 combinations) and keeps shared lines when the layouts disagree. Double-escaped JSON template blocks stay intact. It does not evaluate arbitrary .NET template logic.
+Under a directory containing `.template.config/template.json`, Indentforge handles conditional JSON and retries failed Razor templates branch by branch. It supports up to six distinct conditions (64 combinations) and keeps shared lines when the layouts disagree. Double-escaped JSON template blocks stay intact. It does not evaluate arbitrary .NET template logic.
 
 The CLI assumes no project-defined C# symbols. If parsing fails, it can preserve a simple `#if SYMBOL` block with no alternative branch or local `#define`. Compile with your actual build flags to validate that code.
 
@@ -200,7 +200,7 @@ This is an early release. Unsupported or incomplete syntax can fail formatting. 
 
 ## Versions and layout changes
 
-A formatter update should never surprise you with a large diff. RazorForge follows these rules from 0.3.0 on.
+A formatter update should never surprise you with a large diff. Indentforge follows these rules from 0.3.0 on.
 
 - **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The only exception is a fix for output that was broken.
 - **Minor releases**, such as 0.4.0, may change the layout. The release notes show each change with an example.
@@ -209,6 +209,14 @@ A formatter update should never surprise you with a large diff. RazorForge follo
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
 
 ### 0.3.0
+
+RazorForge is now called Indentforge. When you update from 0.2.0, install `indentforge`, replace `razorforge` with `indentforge` in scripts and editor settings, and rename these in your project. The old names no longer work:
+
+| Old | New |
+| --- | --- |
+| `.razorforgeignore` | `.indentforgeignore` |
+| `razorforge-ignore` comments, also `-start` and `-end` | `indentforge-ignore` |
+| `razorforge_*` in `.editorconfig` | `indentforge_*` |
 
 Method chains keep properties with their object and break before each call. A single lambda stays on the line of its call.
 

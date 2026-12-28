@@ -5,7 +5,7 @@ scope = "text.html.razor"
 grammar = "html"
 file-types = ["razor", { glob = "*.cshtml" }]
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "dotnet-xml"
@@ -13,32 +13,32 @@ scope = "text.xml.dotnet"
 grammar = "xml"
 file-types = ["csproj", "props", "targets", "dcproj", "ruleset", "nuspec", "pubxml", "slnx", "proj", "runsettings", "resx", "config"]
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "c-sharp"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "xml"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "html"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "javascript"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "typescript"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "dotnet-json"
@@ -46,34 +46,34 @@ scope = "source.json.dotnet"
 grammar = "json"
 file-types = ["slnf", "webmanifest"]
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "json"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "jsonc"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "yaml"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "docker-compose"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "css"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }
 
 [[language]]
 name = "scss"
 auto-format = true
-formatter = { command = "razorforge-helix", args = ["%{buffer_name}"] }
+formatter = { command = "indentforge-helix", args = ["%{buffer_name}"] }

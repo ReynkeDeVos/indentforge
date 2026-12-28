@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace RazorForge;
+namespace Indentforge;
 
 /// <summary>Runs the bundled executable on one unsaved buffer.</summary>
 internal static class Formatter
@@ -26,7 +26,7 @@ internal static class Formatter
     private static readonly string Executable = Path.Combine(
         Path.GetDirectoryName(typeof(Formatter).Assembly.Location)!,
         RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "windows-arm64" : "windows-x64",
-        "razorforge.exe"
+        "indentforge.exe"
     );
 
     public static bool Supports(string path)

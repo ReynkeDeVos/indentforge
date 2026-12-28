@@ -11,7 +11,7 @@
     <!-- Otherwise text files from the libraries end up in the package. -->
     <EnableContentIncludeInVsix>false</EnableContentIncludeInVsix>
     <TargetVsixContainer Condition="'$(VsixPath)' != ''">$(VsixPath)</TargetVsixContainer>
-    <!-- Directory with windows-x64/razorforge.exe and windows-arm64/razorforge.exe. -->
+    <!-- Directory with windows-x64/indentforge.exe and windows-arm64/indentforge.exe. -->
     <Binaries Condition="'$(Binaries)' == ''">../../target/dist/bin</Binaries>
   </PropertyGroup>
   <ItemGroup>
@@ -24,9 +24,9 @@
     <VSCTCompile Include="Commands.vsct" ResourceName="Menus.ctmenu" />
     <None Remove="source.extension.vsixmanifest" />
     <None Include="source.extension.vsixmanifest" SubType="Designer" />
-    <Content Include="$(Binaries)/windows-x64/razorforge.exe" Link="windows-x64/razorforge.exe" VSIXSubPath="windows-x64" IncludeInVSIX="true" />
-    <Content Include="$(Binaries)/windows-arm64/razorforge.exe" Link="windows-arm64/razorforge.exe" VSIXSubPath="windows-arm64" IncludeInVSIX="true" />
-    <Content Include="$(Binaries)/../razorforge-NOTICES.txt" Link="razorforge-NOTICES.txt" IncludeInVSIX="true" Condition="Exists('$(Binaries)/../razorforge-NOTICES.txt')" />
+    <Content Include="$(Binaries)/windows-x64/indentforge.exe" Link="windows-x64/indentforge.exe" VSIXSubPath="windows-x64" IncludeInVSIX="true" />
+    <Content Include="$(Binaries)/windows-arm64/indentforge.exe" Link="windows-arm64/indentforge.exe" VSIXSubPath="windows-arm64" IncludeInVSIX="true" />
+    <Content Include="$(Binaries)/../indentforge-NOTICES.txt" Link="indentforge-NOTICES.txt" IncludeInVSIX="true" Condition="Exists('$(Binaries)/../indentforge-NOTICES.txt')" />
     <Content Include="../../LICENSE" Link="LICENSE.txt" TargetPath="LICENSE.txt" IncludeInVSIX="true" />
     <Content Include="../../docs/icon.png" Link="icon.png" IncludeInVSIX="true" />
   </ItemGroup>

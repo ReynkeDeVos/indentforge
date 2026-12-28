@@ -11,9 +11,9 @@ pub fn directive(comment: &str) -> Option<Directive> {
         return None;
     }
     match marker {
-        "razorforge-ignore" | "csharpier-ignore" => Some(Directive::Next),
-        "razorforge-ignore-start" | "csharpier-ignore-start" => Some(Directive::Start),
-        "razorforge-ignore-end" | "csharpier-ignore-end" => Some(Directive::End),
+        "indentforge-ignore" | "csharpier-ignore" => Some(Directive::Next),
+        "indentforge-ignore-start" | "csharpier-ignore-start" => Some(Directive::Start),
+        "indentforge-ignore-end" | "csharpier-ignore-end" => Some(Directive::End),
         _ => None,
     }
 }

@@ -26,7 +26,7 @@ def measure(source, folder, ext, other):
     count = len(list(folder.rglob("*." + ext)))
     exclusions = {}
     if ext == "razor":
-        for cmd in [["razorforge", "check", "--no-cache", "."], [other, "--check", "."]]:
+        for cmd in [["indentforge", "check", "--no-cache", "."], [other, "--check", "."]]:
             _, err = run(cmd, folder, codes=(0, 1, 2, 3))
             exclusions[cmd[0]] = sorted({
                 str(Path(line.split(": ", 1)[1].split(":", 1)[0]))
@@ -40,9 +40,9 @@ def measure(source, folder, ext, other):
     assert files
     alert = folder / "Components/Alert" / ("MudAlert.razor" + (".cs" if ext == "cs" else ""))
     data = alert.read_bytes()
-    writes = [["razorforge", "format", "--no-cache", "."], [other, "--write", "."] if ext == "razor" else
+    writes = [["indentforge", "format", "--no-cache", "."], [other, "--write", "."] if ext == "razor" else
               [other, "format", "--no-cache", "--no-msbuild-check", "."]]
-    stdin = [["razorforge", "--stdin-filepath", str(alert)], [other] if ext == "razor" else
+    stdin = [["indentforge", "--stdin-filepath", str(alert)], [other] if ext == "razor" else
              [other, "format", "--stdin-path", str(alert), "--write-stdout", "--no-cache", "--no-msbuild-check"]]
     result = dict(total=count, exclusions=exclusions, files=len(files),
                   bytes=sum(f.stat().st_size for f in files), stdin_bytes=len(data))

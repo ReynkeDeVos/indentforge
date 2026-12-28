@@ -1,15 +1,15 @@
 # What happened to the 23 files?
 
-RazorForge 0.1.5 accepts 21 of the 23 files rejected by 0.1.4. Seven changed, ten passed formatting unchanged and four are preserved as data. The two remaining errors come from tests that rely on invalid input. Both files stay untouched and cause exit code 2.
+Indentforge 0.1.5 accepts 21 of the 23 files rejected by 0.1.4. Seven changed, ten passed formatting unchanged and four are preserved as data. The two remaining errors come from tests that rely on invalid input. Both files stay untouched and cause exit code 2.
 
 ## Recheck without deliberately broken fixtures
 
-The [main results](README.md) include both errors. To check a formatted test copy without those fixtures, use the [Orchard Core](fixtures/OrchardCore.razorforgeignore) or [ASP.NET Core](fixtures/aspnetcore.razorforgeignore) rule. Each matches one exact path. In the [reproduction directory](README.md#reproduce) run this after the unfiltered test.
+The [main results](README.md) include both errors. To check a formatted test copy without those fixtures, use the [Orchard Core](fixtures/OrchardCore.indentforgeignore) or [ASP.NET Core](fixtures/aspnetcore.indentforgeignore) rule. Each matches one exact path. In the [reproduction directory](README.md#reproduce) run this after the unfiltered test.
 
 ```bash
 for repo in OrchardCore aspnetcore; do
-  cp -n "$RF/benchmarks/fixtures/$repo.razorforgeignore" "$repo.out/.razorforgeignore"
-  (cd "$repo.out" && razorforge check . --verbose)
+  cp -n "$RF/benchmarks/fixtures/$repo.indentforgeignore" "$repo.out/.indentforgeignore"
+  (cd "$repo.out" && indentforge check . --verbose)
 done
 ```
 

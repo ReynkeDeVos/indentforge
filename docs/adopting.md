@@ -1,4 +1,4 @@
-# Switch a project to RazorForge
+# Switch a project to Indentforge
 
 This guide is for teams that already have code, open branches and a pipeline. It needs version 0.3.0 or later.
 
@@ -18,12 +18,12 @@ At the end there are [answers for a security review](#for-a-security-review).
 This only shows what would change. It writes nothing.
 
 ```sh
-dnx RazorForge diff .
+dnx Indentforge diff .
 ```
 
 `dnx` comes with the .NET 10 SDK. [Other ways to install](../README.md#cli-and-ci) work without .NET.
 
-If some files should stay as they are, such as snapshots or generated clients, list them in [`.razorforgeignore`](../REFERENCE.md#ignoring-files).
+If some files should stay as they are, such as snapshots or generated clients, list them in [`.indentforgeignore`](../REFERENCE.md#ignoring-files).
 
 ## 2. Pin one version
 
@@ -31,14 +31,14 @@ Formatters only help if everybody gets the same result. A tool manifest in the r
 
 ```sh
 dotnet new tool-manifest
-dotnet tool install RazorForge
+dotnet tool install Indentforge
 ```
 
 From now on, `dotnet tool restore` installs this exact version on every machine. It needs the .NET 10 SDK or later, also for projects that target an older .NET. Patch updates never change the layout, and [minor updates tell you what changed](../REFERENCE.md#versions-and-layout-changes).
 
 ## 3. Turn off rules that disagree
 
-A linter that checks whitespace will argue with any formatter that wraps lines. Let RazorForge own the layout and keep your linter for everything else. Add this to `.editorconfig`.
+A linter that checks whitespace will argue with any formatter that wraps lines. Let Indentforge own the layout and keep your linter for everything else. Add this to `.editorconfig`.
 
 ```ini
 [*.cs]
@@ -56,25 +56,25 @@ dotnet_diagnostic.SA1513.severity = none
 dotnet_diagnostic.SA1516.severity = none
 ```
 
-These are the StyleCop rules that gave new warnings when we formatted 880 files from Orchard Core and a project that had none before. RazorForge fixes most violations of SA1000, SA1110, SA1116, SA1117, SA1502, SA1505, SA1507, SA1508, SA1509, SA1517 and SA1518 by itself.
+These are the StyleCop rules that gave new warnings when we formatted 880 files from Orchard Core and a project that had none before. Indentforge fixes most violations of SA1000, SA1110, SA1116, SA1117, SA1502, SA1505, SA1507, SA1508, SA1509, SA1517 and SA1518 by itself.
 
-Remove `dotnet format whitespace` from scripts and pipelines. `dotnet format style` and `dotnet format analyzers` still work. Run RazorForge after them.
+Remove `dotnet format whitespace` from scripts and pipelines. `dotnet format style` and `dotnet format analyzers` still work. Run Indentforge after them.
 
-Commit all of this before you go on: the tool manifest, `.editorconfig`, `.razorforgeignore` and the changed scripts. The next step needs a commit that contains nothing but the new layout.
+Commit all of this before you go on: the tool manifest, `.editorconfig`, `.indentforgeignore` and the changed scripts. The next step needs a commit that contains nothing but the new layout.
 
 ## 4. Reformat everything once
 
 Put the new layout into a commit of its own. `git status` should show no changes before you start.
 
 ```sh
-dotnet razorforge format .
-git commit -am "Format the code with RazorForge"
+dotnet indentforge format .
+git commit -am "Format the code with Indentforge"
 ```
 
 `git blame` would now show this commit on most lines. Tell Git to look past it.
 
 ```sh
-echo "# Format the code with RazorForge" >> .git-blame-ignore-revs
+echo "# Format the code with Indentforge" >> .git-blame-ignore-revs
 git rev-parse HEAD >> .git-blame-ignore-revs
 git add .git-blame-ignore-revs && git commit -m "Hide the reformatting in git blame"
 ```
@@ -105,8 +105,8 @@ Then make the same layout change on your branch, tell Git that you already have 
 
 ```sh
 dotnet tool restore
-dotnet razorforge format .
-git commit -a --allow-empty -m "Format the code with RazorForge"
+dotnet indentforge format .
+git commit -a --allow-empty -m "Format the code with Indentforge"
 git merge -s ours $FORMAT
 git merge origin/main
 ```
@@ -115,7 +115,7 @@ Only the first and the last merge can have conflicts, and only where two people 
 
 ## 6. Check pull requests
 
-`razorforge check` exits with 0 if everything is formatted, 1 if files need formatting and 2 on errors. With `--output-format` it also marks the files in the pull request. It needs no build. MudBlazor, with about 3,600 files, takes around one second on a developer machine.
+`indentforge check` exits with 0 if everything is formatted, 1 if files need formatting and 2 on errors. With `--output-format` it also marks the files in the pull request. It needs no build. MudBlazor, with about 3,600 files, takes around one second on a developer machine.
 
 ### GitHub Actions
 
@@ -131,7 +131,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet tool restore
-      - run: dotnet razorforge check . --output-format github
+      - run: dotnet indentforge check . --output-format github
 ```
 
 ### Azure Pipelines
@@ -145,8 +145,8 @@ steps:
     inputs:
       version: 10.0.x
   - script: dotnet tool restore
-    displayName: Install RazorForge
-  - script: dotnet razorforge check . --output-format azure
+    displayName: Install Indentforge
+  - script: dotnet indentforge check . --output-format azure
     displayName: Check formatting
 ```
 
@@ -162,7 +162,7 @@ format:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH # GitLab compares with this report
   script:
     - dotnet tool restore
-    - dotnet razorforge check . --output-format gitlab > format.json
+    - dotnet indentforge check . --output-format gitlab > format.json
   artifacts:
     when: always
     reports:
@@ -191,17 +191,17 @@ Replace `.husky/task-runner.json` with this.
 {
   "tasks": [
     {
-      "name": "RazorForge",
+      "name": "Indentforge",
       "group": "pre-commit",
       "command": "dotnet",
-      "args": ["razorforge", "format", "${staged}"],
+      "args": ["indentforge", "format", "${staged}"],
       "include": ["**/*.cs", "**/*.razor", "**/*.cshtml", "**/*.csproj"]
     }
   ]
 }
 ```
 
-Add other file types that you edit, such as `**/*.json` or `**/*.css`. The pipeline checks all [supported files](../README.md#why-razorforge). Commit `.husky/` and the tool manifest. Everybody else runs `dotnet tool restore` and `dotnet husky install` once.
+Add other file types that you edit, such as `**/*.json` or `**/*.css`. The pipeline checks all [supported files](../README.md#why-indentforge). Commit `.husky/` and the tool manifest. Everybody else runs `dotnet tool restore` and `dotnet husky install` once.
 
 ## 8. Set up the editors
 
@@ -211,11 +211,11 @@ There are [setups for Visual Studio, Rider, VS Code, Neovim and others](../edito
 
 - **License:** [MIT](../LICENSE). Each package contains the licenses of the libraries inside it.
 - **What it does on a machine, and how to report a problem:** [SECURITY.md](../SECURITY.md). In short, no network access, no telemetry and no build.
-- **Component list:** each release has an SBOM in CycloneDX format, `razorforge.cdx.json`.
+- **Component list:** each release has an SBOM in CycloneDX format, `indentforge.cdx.json`.
 - **Origin:** GitHub builds every file in public and signs a record of it. Check a download with the [GitHub CLI](https://cli.github.com/).
 
   ```sh
-  gh attestation verify razorforge-0.3.0-windows-x64.zip --repo ReynkeDeVos/razorforge
+  gh attestation verify indentforge-0.3.0-windows-x64.zip --repo ReynkeDeVos/indentforge
   ```
 
-- **Without internet access:** copy the `RazorForge` packages from NuGet to your own feed. You need the package named `RazorForge` and the one for each platform, such as `RazorForge.win-x64`.
+- **Without internet access:** copy the `Indentforge` packages from NuGet to your own feed. You need the package named `Indentforge` and the one for each platform, such as `Indentforge.win-x64`.

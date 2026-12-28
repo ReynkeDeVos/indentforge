@@ -1,14 +1,14 @@
 {
-  "name": "razorforge",
-  "displayName": "RazorForge",
+  "name": "indentforge",
+  "displayName": "Indentforge",
   "description": "One formatter for C#, Razor, Blazor, MSBuild and web files, with format on save. The formatter is included.",
-  "publisher": "razorforge",
+  "publisher": "indentforge",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ReynkeDeVos/razorforge.git"
+    "url": "https://github.com/ReynkeDeVos/indentforge.git"
   },
-  "homepage": "https://github.com/ReynkeDeVos/razorforge#readme",
-  "bugs": "https://github.com/ReynkeDeVos/razorforge/issues",
+  "homepage": "https://github.com/ReynkeDeVos/indentforge#readme",
+  "bugs": "https://github.com/ReynkeDeVos/indentforge/issues",
   "license": "MIT",
   "icon": "icon.png",
   "pricing": "Free",
@@ -41,7 +41,7 @@
   "main": "./extension.js",
   "files": [
     "extension.js",
-    "bin/razorforge*",
+    "bin/indentforge*",
     "icon.png",
     "LICENSE"
   ],

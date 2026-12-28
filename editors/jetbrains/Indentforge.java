@@ -1,4 +1,4 @@
-package dev.reynkedevos.razorforge;
+package dev.reynkedevos.indentforge;
 
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.process.CapturingProcessHandler;
@@ -8,8 +8,8 @@ import com.intellij.psi.PsiFile;
 import java.io.IOException;
 import java.util.Set;
 
-public final class RazorForge extends AsyncDocumentFormattingService {
-    public String getName() { return "RazorForge"; }
+public final class Indentforge extends AsyncDocumentFormattingService {
+    public String getName() { return "Indentforge"; }
     protected String getNotificationGroupId() { return getName(); }
     public Set<Feature> getFeatures() { return Set.of(); }
     public boolean canFormat(PsiFile file) { return Formatter.supports(file.getVirtualFile()); }

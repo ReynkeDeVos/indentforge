@@ -16,8 +16,8 @@
         <CommandFlag>DynamicVisibility</CommandFlag>
         <CommandFlag>DefaultDisabled</CommandFlag>
         <Strings>
-          <ButtonText>Format with RazorForge</ButtonText>
-          <LocCanonicalName>Edit.FormatWithRazorForge</LocCanonicalName>
+          <ButtonText>Format with Indentforge</ButtonText>
+          <LocCanonicalName>Edit.FormatWithIndentforge</LocCanonicalName>
         </Strings>
       </Button>
     </Buttons>

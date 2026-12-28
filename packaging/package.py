@@ -2,8 +2,8 @@
 
 Usage: python3 packaging/package.py DIR
 
-DIR/bin/<platform>/ holds one razorforge executable per platform, DIR/razorforge-NOTICES.txt the
-licenses of its dependencies and DIR/razorforge.cdx.json the list of components. Everything to
+DIR/bin/<platform>/ holds one indentforge executable per platform, DIR/indentforge-NOTICES.txt the
+licenses of its dependencies and DIR/indentforge.cdx.json the list of components. Everything to
 publish is written to DIR/release.
 """
 
@@ -138,7 +138,7 @@ def main():
     directory = Path(sys.argv[1]).resolve()
     out = directory / "release"
     out.mkdir(exist_ok=True)
-    notices = ("razorforge-NOTICES.txt", (directory / "razorforge-NOTICES.txt").read_bytes(), 0o644)
+    notices = ("indentforge-NOTICES.txt", (directory / "indentforge-NOTICES.txt").read_bytes(), 0o644)
     legal = [notices, ("LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644)]
     editors = [
         (name, (ROOT / name).read_bytes(), 0o755 if os.access(ROOT / name, os.X_OK) else 0o644)
@@ -149,9 +149,9 @@ def main():
 
     def package(platform, rid):
         windows = platform.startswith("windows")
-        binary = "razorforge.exe" if windows else "razorforge"
+        binary = "indentforge.exe" if windows else "indentforge"
         data = (directory / "bin" / platform / binary).read_bytes()
-        name = f"razorforge-{VERSION}-{platform}"
+        name = f"indentforge-{VERSION}-{platform}"
         files = [(binary, data, 0o755), *legal, *editors]
         if windows:
             write_zip(out / f"{name}.zip", files)
@@ -159,10 +159,10 @@ def main():
             write_tar(out / f"{name}.tar.gz", files)
         # `dotnet pack` uses "any" here, but then the SDK insists on an x64 launcher on Arm64.
         tools = f"tools/net10.0/{rid}"
-        command = f'<Command Name="razorforge" EntryPoint="{binary}" Runner="executable" />'
+        command = f'<Command Name="indentforge" EntryPoint="{binary}" Runner="executable" />'
         write_nuget(
-            out / f"RazorForge.{rid}.{VERSION}.nupkg",
-            f"RazorForge.{rid}",
+            out / f"Indentforge.{rid}.{VERSION}.nupkg",
+            f"Indentforge.{rid}",
             "DotnetToolRidPackage",
             (tools, tool_settings(f"  <Commands>\n    {command}\n  </Commands>")),
             [(f"{tools}/{binary}", data, 0o755), *legal],
@@ -172,24 +172,24 @@ def main():
         list(pool.map(package, PLATFORMS.keys(), PLATFORMS.values()))
 
     packages = "\n".join(
-        f'    <RuntimeIdentifierPackage RuntimeIdentifier="{rid}" Id="RazorForge.{rid}" />'
+        f'    <RuntimeIdentifierPackage RuntimeIdentifier="{rid}" Id="Indentforge.{rid}" />'
         for rid in PLATFORMS.values()
     )
     write_nuget(
-        out / f"RazorForge.{VERSION}.nupkg",
-        "RazorForge",
+        out / f"Indentforge.{VERSION}.nupkg",
+        "Indentforge",
         "DotnetTool",
         (
             "tools/any/any",
             tool_settings(
-                '  <Commands>\n    <Command Name="razorforge" />\n  </Commands>\n'
+                '  <Commands>\n    <Command Name="indentforge" />\n  </Commands>\n'
                 f"  <RuntimeIdentifierPackages>\n{packages}\n  </RuntimeIdentifierPackages>"
             ),
         ),
         legal,
     )
 
-    sbom = "razorforge.cdx.json"
+    sbom = "indentforge.cdx.json"
     (out / sbom).write_bytes((directory / sbom).read_bytes())
     sums = "".join(
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"

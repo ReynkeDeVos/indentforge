@@ -3,11 +3,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 version=$1
-url=https://github.com/ReynkeDeVos/razorforge/releases/download/v$version
-sums=$(curl -fsSL "${RAZORFORGE_DOWNLOADS:-$url}/SHA256SUMS")
+url=https://github.com/ReynkeDeVos/indentforge/releases/download/v$version
+sums=$(curl -fsSL "${INDENTFORGE_DOWNLOADS:-$url}/SHA256SUMS")
 
 download() {
-  file=razorforge-$version-$1.tar.gz
+  file=indentforge-$version-$1.tar.gz
   sum=$(echo "$sums" | awk -v file="$file" '$2 == file { print $1 }')
   test -n "$sum"
   printf '      url "%s"\n      sha256 "%s"' "$url/$file" "$sum"
@@ -19,10 +19,10 @@ macos_x64=$(download macos-x64)
 linux_arm64=$(download linux-arm64)
 linux_x64=$(download linux-x64)
 
-cat > Formula/razorforge.rb <<RUBY
-class Razorforge < Formula
+cat > Formula/indentforge.rb <<RUBY
+class Indentforge < Formula
   desc "Opinionated formatter for C#, Razor, MSBuild and web files"
-  homepage "https://github.com/ReynkeDeVos/razorforge"
+  homepage "https://github.com/ReynkeDeVos/indentforge"
   version "$version"
   license "MIT"
 
@@ -45,13 +45,13 @@ $linux_x64
   end
 
   def install
-    bin.install "razorforge", "editors/helix/razorforge-helix"
-    doc.install "razorforge-NOTICES.txt"
+    bin.install "indentforge", "editors/helix/indentforge-helix"
+    doc.install "indentforge-NOTICES.txt"
   end
 
   test do
-    assert_match "razorforge #{version}", shell_output("#{bin}/razorforge --version")
-    assert_equal "class A\n{\n    int x;\n}\n", pipe_output("#{bin}/razorforge --stdin-filepath A.cs", "class A{int x;}", 0)
+    assert_match "indentforge #{version}", shell_output("#{bin}/indentforge --version")
+    assert_equal "class A\n{\n    int x;\n}\n", pipe_output("#{bin}/indentforge --stdin-filepath A.cs", "class A{int x;}", 0)
   end
 end
 RUBY

@@ -1,5 +1,5 @@
 // Usage: node package.js BINARIES OUTPUT_DIRECTORY
-// BINARIES holds linux-x64/razorforge, windows-x64/razorforge.exe and so on. Writes one VSIX per platform found.
+// BINARIES holds linux-x64/indentforge, windows-x64/indentforge.exe and so on. Writes one VSIX per platform found.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -32,7 +32,7 @@ const vsce = [
 const aube = spawnSync("aube", ["--version"]).status === 0;
 
 async function build(platform, target, source) {
-  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "razorforge-vsix-"));
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "indentforge-vsix-"));
   try {
     for (const file of ["extension.js", "package.json", "README.md"])
       fs.copyFileSync(path.join(__dirname, file), path.join(stage, file));
@@ -40,10 +40,10 @@ async function build(platform, target, source) {
     fs.copyFileSync(path.join(root, "docs/icon.png"), path.join(stage, "icon.png"));
     fs.cpSync(path.join(binaries, source), path.join(stage, "bin"), { recursive: true });
     // Files that went through GitHub's artifact storage have lost their permissions.
-    if (!source.startsWith("windows")) fs.chmodSync(path.join(stage, "bin/razorforge"), 0o755);
-    const notices = path.join(binaries, "../razorforge-NOTICES.txt");
-    if (fs.existsSync(notices)) fs.copyFileSync(notices, path.join(stage, "bin/razorforge-NOTICES.txt"));
-    const file = path.join(output, `razorforge-${version}-${platform}.vsix`);
+    if (!source.startsWith("windows")) fs.chmodSync(path.join(stage, "bin/indentforge"), 0o755);
+    const notices = path.join(binaries, "../indentforge-NOTICES.txt");
+    if (fs.existsSync(notices)) fs.copyFileSync(notices, path.join(stage, "bin/indentforge-NOTICES.txt"));
+    const file = path.join(output, `indentforge-${version}-${platform}.vsix`);
     await promisify(execFile)(
       aube ? "aube" : "npx",
       [...(aube ? ["dlx"] : ["--yes"]), ...vsce, "--target", target, "--out", file],

@@ -1,10 +1,10 @@
--- Copy to ~/.config/nvim/lua/plugins/razorforge.lua. LazyVim owns format-on-save.
+-- Copy to ~/.config/nvim/lua/plugins/indentforge.lua. LazyVim owns format-on-save.
 return {
   "stevearc/conform.nvim",
   opts = function(_, opts)
     opts.formatters = opts.formatters or {}
-    opts.formatters.razorforge = {
-      command = "razorforge",
+    opts.formatters.indentforge = {
+      command = "indentforge",
       args = { "--stdin-filepath", "$FILENAME" },
       stdin = true,
     }
@@ -23,7 +23,7 @@ return {
       opts.formatters_by_ft[ft] = function(buf)
         local ext = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":e")
         if vim.tbl_contains(supported, ext:lower()) then
-          return { "razorforge", lsp_format = "never" }
+          return { "indentforge", lsp_format = "never" }
         end
         if type(previous) == "function" then
           return previous(buf)
