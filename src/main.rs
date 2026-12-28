@@ -403,13 +403,23 @@ fn run(mut args: Cli) -> Result<u8> {
     let format_one =
         |path: &PathBuf| process(path, &args).with_context(|| path.display().to_string());
     let results: Vec<_> = if paths.len() < 4 {
-        paths.iter().map(format_one).collect()
+        paths.iter().map(format_one).enumerate().collect()
     } else {
-        paths.par_iter().map(format_one).collect()
+        // Workers take the largest files first, so none of them starts one at the very end.
+        let size = |path: &PathBuf| fs::metadata(path).map_or(0, |meta| meta.len());
+        let mut queue: Vec<_> = paths.iter().enumerate().collect();
+        queue.sort_by_cached_key(|(_, path)| std::cmp::Reverse(size(path)));
+        let mut results: Vec<_> = queue
+            .into_iter()
+            .par_bridge()
+            .map(|(i, path)| (i, format_one(path)))
+            .collect();
+        results.sort_unstable_by_key(|(i, _)| *i);
+        results
     };
     let mut status = 0;
     let mut stdout = io::stdout().lock();
-    for result in results {
+    for (_, result) in results {
         match result {
             Err(e) => {
                 eprintln!("razorforge: {e:#}");
