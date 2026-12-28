@@ -53,18 +53,18 @@ This test uses **RazorForge 0.2.0** and the same 682 C# sources. Each tool got i
 
 | Command | Without cache | Range | With its own cache | Range |
 | --- | ---: | ---: | ---: | ---: |
-| RazorForge 0.2.0 | 164 ms | 150–188 ms | 10 ms | 8–11 ms |
-| CSharpier 1.4.3 | 1,545 ms | 1,487–1,979 ms | 262 ms | 237–345 ms |
-| dotnet format whitespace · folder | 3,773 ms | 3,594–4,776 ms | none | |
-| dotnet format whitespace · project | 5,720 ms | 4,841–6,129 ms | none | |
-| JetBrains ReSharper CleanupCode 2026.3.2 | 36,423 ms | 36,033–39,333 ms | 36,145 ms | 35,923–37,633 ms |
+| RazorForge 0.2.0 | 170 ms | 151–254 ms | 11 ms | 10–14 ms |
+| CSharpier 1.4.3 | 1,558 ms | 1,550–2,114 ms | 262 ms | 255–362 ms |
+| dotnet format whitespace · folder | 4,628 ms | 3,474–5,199 ms | none | |
+| dotnet format whitespace · project | 5,372 ms | 4,610–6,219 ms | none | |
+| JetBrains ReSharper CleanupCode 2026.3.2 | 45,654 ms | 44,153–53,406 ms | 41,670 ms | 40,435–47,670 ms |
 
 - **RazorForge** needs `--cache FILE`. Without it, every run does the full work.
 - **CSharpier** caches by default for `format`. `--no-cache` turns that off. Its `check` command needs `--use-cache`.
-- **ReSharper** always writes caches. We emptied the folder before each run for the first column and kept it for the second. The difference is within the noise.
+- **ReSharper** always writes caches. We emptied its data folder before each run for the first column and kept it for the second. The cached run was faster in all five rounds.
 - **dotnet format** 10.0.405 and **RazorFmt** 0.7.0 have no cache option. RazorFmt handles only Razor files, so it is not in this table.
 
-RazorForge and CSharpier both still read and hash every file. This is the best case for a cache. Every changed file costs its normal formatting time again. An earlier run of the first group gave medians within 6% for RazorForge and CSharpier and within 14% for dotnet format.
+RazorForge and CSharpier both still read and hash every file. This is the best case for a cache. Every changed file costs its normal formatting time again. Two earlier runs of the first group gave medians within 11% of these for RazorForge and CSharpier and within 22% for dotnet format.
 
 [Cache samples](cache.json) · [Timing script](time_cache.py)
 

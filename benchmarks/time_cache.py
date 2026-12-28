@@ -21,8 +21,8 @@ commands = {
     "csharpier": {"no_cache": [*CSHARPIER, "--no-cache"], "cache": CSHARPIER},
     "dotnet": {"no_cache": ["dotnet", "format", "whitespace", "Sample.csproj", "--no-restore"]},
     "dotnet-folder": {"no_cache": ["dotnet", "format", "whitespace", "--folder", "src"]},
-    # ReSharper always writes caches. An emptied folder stands in for "no cache".
-    "jetbrains": {"no_cache": [*JB, "--caches-home=empty"], "cache": [*JB, "--caches-home=cache"]},
+    # ReSharper always caches in the user's data folder, which run() empties for "no_cache".
+    "jetbrains": {"no_cache": JB, "cache": JB},
 }
 
 
@@ -31,7 +31,7 @@ def snapshot(folder):
 
 
 def prepare(source, path):
-    """Give one tool its own project, formatted until a pass changes nothing and the cache is full."""
+    """Give one tool its own project and return a function that times a command in it."""
     path.mkdir()
     (path / "cache").mkdir()
     (path / "Sample.csproj").write_text(PROJECT)
@@ -39,11 +39,13 @@ def prepare(source, path):
         target = path / "src" / f.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, target)
-    # CSharpier keeps its cache in the user's data folder; use a private one.
-    env = {**os.environ, "XDG_DATA_HOME": str(path / "cache")}
 
-    def run(cmd):
-        shutil.rmtree(path / "empty", ignore_errors=True)
+    def run(cmd, mode="cache"):
+        # CSharpier and ReSharper cache in the user's data folder. Use a private one per mode.
+        if (path / "no_cache").exists():
+            shutil.rmtree(path / "no_cache")
+        (path / "no_cache").mkdir()
+        env = {**os.environ, "XDG_DATA_HOME": str(path / mode)}
         start = time.perf_counter_ns()
         subprocess.run(cmd, check=True, cwd=path, env=env, capture_output=True)
         return round((time.perf_counter_ns() - start) / 1e6, 3)
@@ -63,8 +65,8 @@ def measure(source, tools):
             runs[tool] = prepare(source, path)
             for _ in range(5):
                 before = snapshot(path / "src")
-                for cmd in commands[tool].values():
-                    runs[tool](cmd)
+                for mode, cmd in commands[tool].items():
+                    runs[tool](cmd, mode)
                 clean[tool] = snapshot(path / "src")
                 if clean[tool] == before:
                     break
@@ -74,7 +76,7 @@ def measure(source, tools):
         samples = {job: [] for job in jobs}
         for i in range(RUNS + 1):  # the first round warms up
             for tool, mode in jobs[::1 if i % 2 == 0 else -1]:
-                ms = runs[tool](commands[tool][mode])
+                ms = runs[tool](commands[tool][mode], mode)
                 assert snapshot(Path(work) / tool / "src") == clean[tool], tool
                 print(tool, mode, i, ms, file=sys.stderr, flush=True)
                 if i:
