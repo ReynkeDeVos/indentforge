@@ -64,7 +64,7 @@ This test uses **RazorForge 0.2.0** and the same 682 C# sources. Each tool got i
 - **ReSharper** always writes caches. We emptied the folder before each run for the first column and kept it for the second. The difference is within the noise.
 - **dotnet format** 10.0.405 and **RazorFmt** 0.7.0 have no cache option. RazorFmt handles only Razor files, so it is not in this table.
 
-RazorForge and CSharpier both still read and hash every file. This is the best case for a cache. Every changed file costs its normal formatting time again. An earlier run of the first group gave medians within 9% for RazorForge and CSharpier and within 14% for dotnet format.
+RazorForge and CSharpier both still read and hash every file. This is the best case for a cache. Every changed file costs its normal formatting time again. An earlier run of the first group gave medians within 6% for RazorForge and CSharpier and within 14% for dotnet format.
 
 [Cache samples](cache.json) · [Timing script](time_cache.py)
 
