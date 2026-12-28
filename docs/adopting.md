@@ -27,15 +27,14 @@ If some files should stay as they are, such as snapshots or generated clients, l
 
 ## 2. Pin one version
 
-Formatters only help if everybody gets the same result. A tool manifest in the repository takes care of that.
+Formatters only help if everybody gets the same result. A tool manifest in the repository takes care of that. Skip the first command if you already have one.
 
 ```sh
 dotnet new tool-manifest
 dotnet tool install RazorForge
-git add -A && git commit -m "Add RazorForge"
 ```
 
-From now on, `dotnet tool restore` installs this exact version on every machine. Patch updates never change the layout, and [minor updates tell you what changed](../REFERENCE.md#versions-and-layout-changes).
+From now on, `dotnet tool restore` installs this exact version on every machine. It needs the .NET 10 SDK or later, also for projects that target an older .NET. Patch updates never change the layout, and [minor updates tell you what changed](../REFERENCE.md#versions-and-layout-changes).
 
 ## 3. Turn off rules that disagree
 
@@ -53,15 +52,19 @@ dotnet_diagnostic.SA1118.severity = none
 dotnet_diagnostic.SA1127.severity = none
 dotnet_diagnostic.SA1128.severity = none
 dotnet_diagnostic.SA1413.severity = none
+dotnet_diagnostic.SA1513.severity = none
+dotnet_diagnostic.SA1516.severity = none
 ```
 
-We formatted 880 files from Orchard Core and compared the StyleCop warnings before and after. These six rules are the ones with clearly more warnings. RazorForge fixes most violations of SA1000, SA1110, SA1116, SA1117, SA1502, SA1505, SA1507, SA1508, SA1509, SA1517 and SA1518 by itself.
+These are the StyleCop rules that gave new warnings when we formatted 880 files from Orchard Core and a project that had none before. RazorForge fixes most violations of SA1000, SA1110, SA1116, SA1117, SA1502, SA1505, SA1507, SA1508, SA1509, SA1517 and SA1518 by itself.
 
 Remove `dotnet format whitespace` from scripts and pipelines. `dotnet format style` and `dotnet format analyzers` still work. Run RazorForge after them.
 
+Commit all of this before you go on: the tool manifest, `.editorconfig`, `.razorforgeignore` and the changed scripts. The next step needs a commit that contains nothing but the new layout.
+
 ## 4. Reformat everything once
 
-Put the new layout into a commit of its own, with no other changes in it.
+Put the new layout into a commit of its own. `git status` should show no changes before you start.
 
 ```sh
 dotnet razorforge format .
@@ -71,35 +74,44 @@ git commit -am "Format the code with RazorForge"
 `git blame` would now show this commit on most lines. Tell Git to look past it.
 
 ```sh
-git rev-parse HEAD > .git-blame-ignore-revs
+echo "# Format the code with RazorForge" >> .git-blame-ignore-revs
+git rev-parse HEAD >> .git-blame-ignore-revs
 git add .git-blame-ignore-revs && git commit -m "Hide the reformatting in git blame"
 ```
 
-GitHub and GitLab read that file by themselves. On your own machine, turn it on once per clone.
+GitHub reads that file by itself. In GitLab, choose **Ignore specific revisions** in the blame view. Azure Repos does not support it on its website. On your own machine, turn it on once per clone.
 
 ```sh
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
-**Merge this pull request without squashing or rebasing.** Both create a new commit, and the file would point at one that no longer exists. If you have to squash, write the new commit's hash into the file afterwards.
+If you check out a commit from before the file existed, `git blame` stops with an error. `git blame --ignore-revs-file= FILE` still works there.
+
+**Merge this pull request without squashing or rebasing.** Both create a new commit, and the file would point at one that no longer exists. If your team has to squash, use three pull requests: the setup from steps 2 and 3, then only the new layout, then `.git-blame-ignore-revs` with the hash of the squashed layout commit.
 
 ## 5. Bring open branches along
 
-Merging the reformatting into an older branch would give conflicts almost everywhere. These steps avoid that. `FORMAT` is the hash from `.git-blame-ignore-revs` on the main branch.
+Merging the reformatting into an older branch would give conflicts almost everywhere. These steps avoid that. `FORMAT` is the hash of the layout commit. You find it in `.git-blame-ignore-revs` on the main branch.
+
+First take over everything from before the reformatting. If there are conflicts, solve and commit them before you go on.
 
 ```sh
 git fetch
-FORMAT=$(git show origin/main:.git-blame-ignore-revs | head -n 1)
-
-git merge $FORMAT~1                  # everything before the reformatting
-dotnet tool restore
-dotnet razorforge format .           # the same change on your branch
-git commit -am "Format the code with RazorForge"
-git merge -s ours $FORMAT            # skip it, your branch already has it
-git merge origin/main                # everything after it
+FORMAT=put-the-hash-here
+git merge $FORMAT~1
 ```
 
-Only the first and the last merge can have conflicts, and only where two people really changed the same code.
+Then make the same layout change on your branch, tell Git that you already have it, and take over the rest.
+
+```sh
+dotnet tool restore
+dotnet razorforge format .
+git commit -a --allow-empty -m "Format the code with RazorForge"
+git merge -s ours $FORMAT
+git merge origin/main
+```
+
+Only the first and the last merge can have conflicts, and only where two people really changed the same code. Do not rebase the branch afterwards, because that brings the conflicts back.
 
 ## 6. Check pull requests
 
@@ -147,6 +159,7 @@ format:
   image: mcr.microsoft.com/dotnet/sdk:10.0
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH # GitLab compares with this report
   script:
     - dotnet tool restore
     - dotnet razorforge check . --output-format gitlab > format.json
@@ -188,11 +201,11 @@ Replace `.husky/task-runner.json` with this.
 }
 ```
 
-Everybody else runs `dotnet tool restore` and `dotnet husky install` once.
+Add other file types that you edit, such as `**/*.json` or `**/*.css`. The pipeline checks all [supported files](../README.md#why-razorforge). Commit `.husky/` and the tool manifest. Everybody else runs `dotnet tool restore` and `dotnet husky install` once.
 
 ## 8. Set up the editors
 
-The extensions for [Visual Studio, Rider, VS Code, Neovim and others](../README.md#set-up-your-editor) contain the formatter and read the same `.editorconfig`. Use the same version as in the tool manifest.
+There are [setups for Rider, VS Code, Neovim and others](../README.md#set-up-your-editor). They read the same `.editorconfig`. Use the same version as in the tool manifest.
 
 ## For a security review
 
