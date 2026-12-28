@@ -84,10 +84,11 @@ impl OutputFormat {
     /// One finding. GitLab entries still need to be joined into a JSON array.
     fn finding(self, path: &Path, line: usize, message: &str) -> String {
         // CI services expect paths relative to the repository, with forward slashes.
-        let root = std::env::current_dir().unwrap_or_default();
-        let path = path.strip_prefix(root).unwrap_or(path);
-        let path = path.to_string_lossy().replace('\\', "/");
-        let path = path.trim_start_matches("./");
+        // The real spelling also matches links and short Windows names.
+        let real = path.canonicalize().unwrap_or_else(|_| path.into());
+        let root = Path::new(".").canonicalize().unwrap_or_default();
+        let path = real.strip_prefix(root).unwrap_or(path);
+        let path = &path.to_string_lossy().replace('\\', "/");
         let escape = |text: &str, pairs: &[(char, &str)]| {
             text.chars().fold(String::new(), |mut out, c| {
                 match pairs.iter().find(|(from, _)| *from == c) {

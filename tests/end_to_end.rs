@@ -940,7 +940,7 @@ fn ci_reports() {
     assert_ne!(entries[0]["fingerprint"], entries[1]["fingerprint"]);
     // A missing final newline is on the last line. CI passes absolute paths too.
     fs::write(root.join("Clean.cs"), "class C\n{\n}").unwrap();
-    let file = root.canonicalize().unwrap().join("Clean.cs");
+    let file = root.join("Clean.cs");
     let (code, github) = run(&["check", file.to_str().unwrap(), "--output-format", "github"]);
     assert_eq!(code, Some(1));
     assert!(
