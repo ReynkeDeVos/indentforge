@@ -1,9 +1,10 @@
 use anyhow::{Context, Result, bail, ensure};
 use clap::{CommandFactory, Parser, Subcommand};
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, gitignore::Gitignore};
 use rayon::prelude::*;
 use similar::TextDiff;
 use std::{
+    collections::HashMap,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -123,6 +124,7 @@ enum Command {
 fn files(paths: &[PathBuf], verbose: bool) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut skipped = false;
+    let mut rules = HashMap::new();
     for path in paths {
         let kind = fs::symlink_metadata(path)
             .with_context(|| path.display().to_string())?
@@ -137,7 +139,7 @@ fn files(paths: &[PathBuf], verbose: bool) -> Result<Vec<PathBuf>> {
             "unsupported file: {}",
             path.display()
         );
-        if ignored(path, kind.is_dir(), verbose)? {
+        if ignored(path, kind.is_dir(), verbose, &mut rules)? {
             skipped = true;
             continue;
         }
@@ -223,17 +225,21 @@ fn replace(path: &Path, original: &[u8], output: &[u8]) -> Result<()> {
 }
 
 // The walker only filters descendants, not its starting paths or editor buffers.
-fn ignored(input: &Path, is_dir: bool, verbose: bool) -> Result<bool> {
+// Rules are kept per directory because Git hooks can pass thousands of files.
+fn ignored(
+    input: &Path,
+    is_dir: bool,
+    verbose: bool,
+    rules: &mut HashMap<PathBuf, Option<Gitignore>>,
+) -> Result<bool> {
     let path = std::path::absolute(input)?;
     for dir in path.ancestors().skip(1) {
-        let file = dir.join(".razorforgeignore");
-        if !file.try_exists()? {
+        if !rules.contains_key(dir) {
+            rules.insert(dir.to_owned(), ignore_file(dir)?);
+        }
+        let Some(rules) = &rules[dir] else {
             continue;
-        }
-        let (rules, error) = ignore::gitignore::Gitignore::new(&file);
-        if let Some(error) = error {
-            return Err(error.into());
-        }
+        };
         let matched = rules.matched_path_or_any_parents(&path, is_dir);
         if !matched.is_none() {
             if verbose && matched.is_ignore() {
@@ -245,6 +251,17 @@ fn ignored(input: &Path, is_dir: bool, verbose: bool) -> Result<bool> {
     Ok(false)
 }
 
+fn ignore_file(dir: &Path) -> Result<Option<Gitignore>> {
+    let file = dir.join(".razorforgeignore");
+    if !file.try_exists()? {
+        return Ok(None);
+    }
+    match Gitignore::new(&file) {
+        (rules, None) => Ok(Some(rules)),
+        (_, Some(error)) => Err(error.into()),
+    }
+}
+
 fn process(path: &Path, args: &Cli) -> Result<Option<String>> {
     let bytes = if args.stdin_filepath.is_some() {
         io::read_to_string(io::stdin().lock())?.into_bytes()
@@ -252,7 +269,7 @@ fn process(path: &Path, args: &Cli) -> Result<Option<String>> {
         fs::read(path)?
     };
     let input = razorforge::decode(&bytes)?;
-    if args.stdin_filepath.is_some() && ignored(path, false, args.verbose)? {
+    if args.stdin_filepath.is_some() && ignored(path, false, args.verbose, &mut HashMap::new())? {
         return Ok((!args.diff && !args.check).then(|| input.into_owned()));
     }
     let output = razorforge::format(path, &input, args.width)?;
