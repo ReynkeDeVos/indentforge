@@ -41,7 +41,9 @@ fn visit(
     let mut ignore = InlineIgnore::default();
     let mut siblings = nodes.iter().copied();
     while let Some(n) = siblings.next() {
-        let eligible = || n.kind().ends_with("_declaration");
+        let kind = n.kind();
+        let eligible =
+            || kind.ends_with("_statement") || kind.ends_with("_declaration") || kind == "block";
         if let Some(last) = ignore.end(n, &mut siblings, |n| marker(src, n), eligible)? {
             ignored.push(n.start_byte()..last.end_byte());
         }
@@ -202,7 +204,10 @@ fn key(src: &str, node: Node, opts: &Options) -> Key {
     let name = name.strip_suffix(&[";"]).unwrap_or(name);
     let parts: Vec<_> = name
         .split(|word| matches!(*word, "." | "::"))
-        .map(|part| part.concat())
+        .map(|part| {
+            let names = part.iter().map(|word| word.trim_start_matches('@'));
+            names.collect::<String>()
+        })
         .collect();
     Key {
         scope,
@@ -220,10 +225,10 @@ fn key(src: &str, node: Node, opts: &Options) -> Key {
     }
 }
 
-/// Without comments and the `@` of names such as `@class`.
+/// Without comments.
 fn tokens<'a>(src: &'a str, node: Node, out: &mut Vec<&'a str>) {
-    if node.child_count() == 0 && node.kind() != "comment" {
-        out.push(src[node.byte_range()].trim_start_matches('@'));
+    if node.child_count() == 0 && !node.kind().ends_with("comment") {
+        out.push(&src[node.byte_range()]);
     }
     for child in node.children(&mut node.walk()) {
         tokens(src, child, out);
@@ -232,7 +237,7 @@ fn tokens<'a>(src: &'a str, node: Node, out: &mut Vec<&'a str>) {
 
 impl Key {
     fn same_group(&self, next: &Self) -> bool {
-        (self.scope, self.kind) == (next.scope, next.kind)
+        (self.scope == 0, self.kind) == (next.scope == 0, next.kind)
             && (self.kind > 0 || self.scope == 0 || self.parts[0] == next.parts[0])
     }
 }

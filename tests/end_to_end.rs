@@ -861,6 +861,14 @@ namespace A
             "using System /* a = b */;\nusing A_b;\nusing A1;\nusing app;\nusing App;\nusing @Zeta;\n",
         ),
         (
+            "using @static;\nusing B;\nusing static A;\n",
+            "using B;\nusing @static;\nusing static A;\n",
+        ),
+        (
+            "// indentforge-ignore\nFoo( 1 );\n\nnamespace A;\n\nusing C;\nusing B;\n",
+            "// indentforge-ignore\nFoo( 1 );\n\nnamespace A;\n\nusing B;\nusing C;\n",
+        ),
+        (
             "extern alias System;\nextern alias A;\n",
             "extern alias A;\nextern alias System;\n",
         ),
