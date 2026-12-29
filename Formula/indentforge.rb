@@ -1,28 +1,28 @@
 class Indentforge < Formula
   desc "Opinionated formatter for C#, Razor, MSBuild and web files"
   homepage "https://github.com/ReynkeDeVos/indentforge"
-  version "0.3.0"
+  version "0.4.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-arm64.tar.gz"
-      sha256 "4002088b09008038b596e358da432a18cf08d9638e9a2b01fe21df0edf73cb65"
+      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-macos-arm64.tar.gz"
+      sha256 "ce0554e7c6a9c8d9fd804d07f6734588fc53f7af1c5d5918a2f6c6c3b4e348f5"
     end
     on_intel do
-      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-macos-x64.tar.gz"
-      sha256 "748da2b234eceebb0df8087aba60c27bcd972003c1368610780c9b609a805b23"
+      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-macos-x64.tar.gz"
+      sha256 "cacbdae53c28003751dbc01845723b037531a5877b3a444f1d8bb8d88f7dd066"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-arm64.tar.gz"
-      sha256 "b4c9d8a476964e8ab6d92898e37099a537110f8dda8cd1c9551f55c680afce4e"
+      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-linux-arm64.tar.gz"
+      sha256 "8da13b1be3a9406da4a13a873dbf0dd48bdefadca2c3178bccfa35f0a4b04595"
     end
     on_intel do
-      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.3.0/indentforge-0.3.0-linux-x64.tar.gz"
-      sha256 "7c9807e3880184fa38259318434b226255029091a7438824e1ff8fe29cecc22a"
+      url "https://github.com/ReynkeDeVos/indentforge/releases/download/v0.4.0/indentforge-0.4.0-linux-x64.tar.gz"
+      sha256 "1562635b561f942df89c6fa7ebf9958d98a184acc5fc56f855c5fe02080ca3b0"
     end
   end
 
