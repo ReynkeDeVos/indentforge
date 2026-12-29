@@ -137,9 +137,11 @@ fn view(src: &str) -> Vec<u8> {
                     *c = b'x';
                 }
             }
-            // Statements between or inside the attributes stay as they are.
+            // Statements between or inside the attributes stay as they are. `i<count` is no tag.
             let mut at = from + count;
             if count > 0
+                && !(i > 0
+                    && (bytes[i - 1].is_ascii_alphanumeric() || b"_)]".contains(&bytes[i - 1])))
                 && let Some(end) = code_markup::opening(src, at)
             {
                 while let Some(next) = bytes[at..end].iter().position(|&b| b == b'@') {
@@ -1675,6 +1677,13 @@ mod tests {
         ] {
             check(input, expected.trim_end(), Options::default());
         }
+        // The other way around, `i<n` does not start a tag.
+        let tight = Options {
+            space_around_binary: false,
+            ..Options::default()
+        };
+        let input = "<p a=@F(b)>x</p>\n@for (var i=0;i<n;i++)\n{\n    @if (i>0)\n    {\n        <b>x</b>\n    }\n}";
+        check(input, &input.replace("i=0;i<n;", "i = 0; i<n; "), tight);
         for broken in ["<p>x</p></p>", "<P A=\"@b\" ` B=\"c\" />", "<p>x</p"] {
             assert!(format(broken, &Options::default()).is_err());
         }
