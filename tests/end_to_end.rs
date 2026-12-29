@@ -662,6 +662,15 @@ fn yaml_preserves_workflows_and_compose_values() {
         ),
         "a:\n  - |\n    b\n      \n\n    c\n"
     );
+    // Spaces after the last line break belong to the value only if they are deeper than the text.
+    for (script, expected) in [
+        ("run: |\n  a\n ", "run: |\n  a\n"),
+        ("run: |\n  a\n    ", "run: |\n  a\n    "),
+        ("run: |\n  a  ", "run: |\n  a  "),
+        ("run: a\n  ", "run: a\n"),
+    ] {
+        assert_eq!(stable("ci.yml", script), expected);
+    }
     assert_eq!(
         stable("both.yml", "---\nx:   yes\n---\nx:   'no'"),
         "---\nx: yes\n---\nx: \"no\"\n"
