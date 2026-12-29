@@ -7,6 +7,7 @@ use crate::razor::{self, Place};
 use std::ops::Range;
 
 const NAME: &str = "__t";
+const BLOCKS: [&str; 5] = ["if", "for", "foreach", "while", "switch"];
 
 struct Piece {
     range: Range<usize>,
@@ -203,7 +204,7 @@ impl<'a> Finder<'a> {
                 while self.src.get(end) == Some(&b'.') && !self.word(end + 1).is_empty() {
                     end += 1 + self.word(end + 1).len();
                 }
-                let block = matches!(word, "if" | "for" | "foreach" | "while" | "switch");
+                let block = BLOCKS.contains(&word);
                 if members || block {
                     end = self.space(end);
                 }
@@ -309,7 +310,7 @@ impl<'a> Finder<'a> {
             return None;
         }
         let word = self.word(pos + 1);
-        if !matches!(word, "if" | "for" | "foreach" | "while" | "switch") {
+        if !BLOCKS.contains(&word) {
             return None;
         }
         let block = |pos| {
@@ -464,6 +465,11 @@ impl<'a> Finder<'a> {
             let c = *self.src.get(pos)?;
             if self.at(pos, "@(") {
                 pos = self.pair(pos + 1, b'(', b')')?;
+                continue;
+            }
+            // `<input @if (x) { <text>checked</text> } />`
+            if c == b'@' && BLOCKS.contains(&self.word(pos + 1)) {
+                pos = self.statement(pos)?;
                 continue;
             }
             if quote == Some(c) {

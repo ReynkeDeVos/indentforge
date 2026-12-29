@@ -119,6 +119,14 @@ fn format_attribute(value: &str, language: Language, opts: &Options) -> Option<V
     for piece in pieces.iter().filter(|piece| piece.kind == Kind::Lines) {
         masked = masked.replace(&piece.name, &format!("\n{}\n", piece.name));
     }
+    // Line breaks mean nothing here, but an expression on its own line reads like a statement.
+    if language == Language::Css && value.contains('\n') {
+        return format_attribute(
+            &value.replace("\r\n", " ").replace('\n', " "),
+            language,
+            opts,
+        );
+    }
     let wide = Options {
         width: 1_000_000,
         ..opts.clone()

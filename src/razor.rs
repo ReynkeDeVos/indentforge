@@ -55,7 +55,13 @@ pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<St
 // For syntax the mixed grammar cannot represent, parse a byte-aligned view.
 // All printing still slices the original source, including protected comments.
 fn view(src: &str) -> Vec<u8> {
-    let mut bytes = src.as_bytes().to_vec();
+    let mut bytes = comments_before_else(src.as_bytes()).unwrap_or_else(|| src.into());
+    // The first text of a file starts with a letter in the grammar.
+    if let Some(first) = bytes.iter().position(|b| !b.is_ascii_whitespace())
+        && matches!(bytes[first], b'{' | b'"' | b'[' | b'(' | b'.' | b'#' | b'*')
+    {
+        bytes[first] = b'x';
+    }
     let mut start = 0;
     for line in src.split_inclusive('\n') {
         let end = start + line.len();
@@ -131,6 +137,20 @@ fn view(src: &str) -> Vec<u8> {
                     *c = b'x';
                 }
             }
+            // Statements between or inside the attributes stay as they are.
+            let mut at = from + count;
+            if count > 0
+                && let Some(end) = code_markup::opening(src, at)
+            {
+                while let Some(next) = bytes[at..end].iter().position(|&b| b == b'@') {
+                    at += next;
+                    let block = code_markup::statement(src, at).filter(|&block| block < end);
+                    if let Some(block) = block {
+                        bytes[at..block].fill(b'x');
+                    }
+                    at = block.unwrap_or(at + 1);
+                }
+            }
         }
         let rest = &bytes[i..];
         if rest.starts_with(b"@*")
@@ -184,6 +204,64 @@ fn view(src: &str) -> Vec<u8> {
                     continue;
                 }
             }
+        }
+        // `<!p>` turns tag helpers off for one element.
+        if (rest.starts_with(b"<!") || rest.starts_with(b"</!"))
+            && let name = rest.iter().position(|&b| b == b'!').unwrap_or(0)
+            && rest.get(name + 1).is_some_and(u8::is_ascii_lowercase)
+        {
+            bytes[i + name] = b'x';
+            i += name;
+            continue;
+        }
+        if rest.starts_with("\u{feff}".as_bytes()) {
+            bytes[i..i + 3].fill(b'x');
+            i += 3;
+            continue;
+        }
+        // `switch` is C# here, but the grammar takes markup only in the cases of an `@switch`.
+        if rest.starts_with(b"switch")
+            && i > 0
+            && bytes[i - 1].is_ascii_whitespace()
+            && let Some(open) = condition(rest)
+            && let Some(end) = balanced(&bytes, i + open, b')')
+            && let Some(brace) = bytes[end..].iter().position(|b| !b.is_ascii_whitespace())
+            && bytes[end + brace] == b'{'
+            && let Some(close) = balanced(&bytes, end + brace, b'}')
+            && src[end + brace..close]
+                .lines()
+                .any(|l| l.trim_start().starts_with(['<', '@']))
+        {
+            bytes[i - 1] = b'@';
+            i += 6;
+            continue;
+        }
+        // C# in the header of a statement may repeat the `@`: `@if (@Model.Open)`.
+        if (rest[0] == b'@' || i > 0 && bytes[i - 1].is_ascii_whitespace())
+            && let Some(open) = condition(rest)
+            && let Some(end) = balanced(&bytes, i + open, b')')
+        {
+            for at in i + open..end - 1 {
+                if bytes[at] == b'@' && bytes[at + 1].is_ascii_alphabetic() {
+                    bytes[at] = b'_';
+                }
+            }
+            i += open;
+            continue;
+        }
+        if let Some(len) = implicit(rest)
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+        {
+            let unquoted = i > 1 && bytes[i - 1] == b'=' && !bytes[i - 2].is_ascii_whitespace();
+            if unquoted {
+                bytes[i..i + len].fill(b'x');
+                bytes[i] = b'"';
+                bytes[i + len - 1] = b'"';
+            } else {
+                bytes[i + 1..i + len].fill(b'x');
+            }
+            i += len;
+            continue;
         }
         if rest.starts_with(b"@") {
             let name_len = 1 + rest[1..]
@@ -281,13 +359,92 @@ fn view(src: &str) -> Vec<u8> {
                     .iter()
                     .rev()
                     .find(|c| !c.is_ascii_whitespace())
-                    .is_some_and(|c| b"(,?=!".contains(c)))
+                    .is_some_and(|c| b"(,?=!".contains(c))
+                || i > 0 && bytes[i - 1] == b'{' && hole(rest))
         {
             bytes[i] = b'_';
         }
         i += 1;
     }
     bytes
+}
+
+/// The grammar ends an `@if` at a comment between `}` and `else`, Razor does not.
+fn comments_before_else(src: &[u8]) -> Option<Vec<u8>> {
+    let mut out = None;
+    let mut pos = 0;
+    while let Some(start) = find(&src[pos..], b"@*").map(|i| pos + i) {
+        let mut rest = &src[start..];
+        while rest.starts_with(b"@*")
+            && let Some(len) = find(&rest[2..], b"*@")
+        {
+            rest = rest[len + 4..].trim_ascii_start();
+        }
+        pos = (src.len() - rest.len()).max(start + 2);
+        if src[..start].trim_ascii_end().ends_with(b"}")
+            && rest.starts_with(b"else")
+            && !rest.get(4).is_some_and(u8::is_ascii_alphanumeric)
+        {
+            out.get_or_insert_with(|| src.to_vec())[start..pos].fill(b' ');
+        }
+    }
+    out
+}
+
+fn find(s: &[u8], part: &[u8]) -> Option<usize> {
+    s.windows(part.len()).position(|w| w == part)
+}
+
+/// The position of the parenthesis after `@if`, `foreach` and the like.
+fn condition(s: &[u8]) -> Option<usize> {
+    let word = ["if", "foreach", "for", "while", "switch", "lock", "using"]
+        .iter()
+        .find(|word| s[usize::from(s[0] == b'@')..].starts_with(word.as_bytes()))?;
+    let word = &s[..word.len() + usize::from(s[0] == b'@')];
+    let open = word.len()
+        + s[word.len()..]
+            .iter()
+            .take_while(|c| c.is_ascii_whitespace())
+            .count();
+    (s.get(open) == Some(&b'(')).then_some(open)
+}
+
+/// Whether this is `@Model.Id}` in an interpolated string.
+fn hole(s: &[u8]) -> bool {
+    let end = s[1..]
+        .iter()
+        .position(|c| !c.is_ascii_alphanumeric() && !b"_.".contains(c));
+    end.is_some_and(|end| end > 0 && s[end + 1] == b'}')
+}
+
+/// The length of an expression such as `@item.Get(a, b)[0]`, when it has arguments.
+fn implicit(s: &[u8]) -> Option<usize> {
+    let word = |at: usize| {
+        let len = s[at..]
+            .iter()
+            .take_while(|&&c| c.is_ascii_alphanumeric() || c == b'_' || c >= 128)
+            .count();
+        (len > 0 && !s[at].is_ascii_digit()).then_some(at + len)
+    };
+    if !s.starts_with(b"@") {
+        return None;
+    }
+    let mut end = word(1)?;
+    if &s[1..end] == b"await" && s.get(end) == Some(&b' ') {
+        end = word(end + 1)?;
+    }
+    let mut arguments = false;
+    loop {
+        let skip = usize::from(matches!(s.get(end), Some(b'?' | b'!')));
+        end = match s.get(end + skip) {
+            Some(b'.') if let Some(next) = s.get(end + skip + 1).and(word(end + skip + 1)) => next,
+            Some(b'(') if s.get(end) != Some(&b'?') => balanced(s, end + skip, b')')?,
+            Some(b'[') => balanced(s, end + skip, b']')?,
+            _ => break,
+        };
+        arguments |= matches!(s[end - 1], b')' | b']');
+    }
+    (arguments && s.get(end) != Some(&b'=')).then_some(end)
 }
 
 fn protect(s: &mut [u8]) {
@@ -387,7 +544,14 @@ fn render(src: &str, opts: &Options, place: Place, recover: bool) -> Result<Stri
     parser
         .set_language(&tree_sitter_razor_modern::LANGUAGE.into())
         .map_err(|e| e.to_string())?;
-    let masked = recover.then(|| view(src));
+    let mask = |src: &str| {
+        if recover {
+            Some(view(src))
+        } else {
+            comments_before_else(src.as_bytes())
+        }
+    };
+    let masked = mask(src);
     let tree = parser
         .parse(masked.as_deref().unwrap_or(src.as_bytes()), None)
         .ok_or("Razor parsing failed")?;
@@ -412,7 +576,7 @@ fn render(src: &str, opts: &Options, place: Place, recover: bool) -> Result<Stri
     }
     let output = f.content(0..src.len(), &nodes, place.depth, true, "")?;
     if output != src {
-        let masked = recover.then(|| view(&output));
+        let masked = mask(&output);
         let formatted = parser
             .parse(masked.as_deref().unwrap_or(output.as_bytes()), None)
             .ok_or("Razor reparse failed")?;
@@ -763,7 +927,20 @@ impl<'a> Formatter<'a> {
                     space_after_dot: false,
                     ..self.opts.clone()
                 };
-                csharp::expression(expr, &opts)
+                // One that was written over several lines breaks again, inside its brackets only.
+                wrap.filter(|_| expr.contains('\n'))
+                    .and_then(|wrap| {
+                        let f = Formatter {
+                            opts: &opts,
+                            ..*self
+                        };
+                        f.csharp(expr, Some(wrap), false).ok()
+                    })
+                    .filter(|s| {
+                        let whole = format!("@{s}");
+                        implicit(whole.as_bytes()) == Some(whole.len())
+                    })
+                    .map_or_else(|| csharp::expression(expr, &opts), Ok)
             };
         match formatted {
             Ok(expr) => format!("{before}@{expr}"),
@@ -949,9 +1126,16 @@ impl<'a> Formatter<'a> {
             // The recovery tree can hide a whole unquoted lambda behind a
             // placeholder. Keep its spaces and nested quotes inside one attribute.
             if self.recover
-                && self.src[pos..range.end].starts_with("@(")
-                && let Some(end) = balanced(self.src.as_bytes(), pos + 1, b')')
-                && end <= range.end
+                && let rest = &self.src.as_bytes()[..range.end]
+                && let Some(end) = if rest[pos..].starts_with(b"@(") {
+                    balanced(rest, pos + 1, b')')
+                } else if rest[pos] == b'@' {
+                    let block = code_markup::statement(self.src, pos);
+                    let block = block.filter(|&end| end <= range.end);
+                    block.or_else(|| implicit(&rest[pos..]).map(|len| pos + len))
+                } else {
+                    None
+                }
             {
                 word.push_str(&self.src[pos..end]);
                 pos = end;
@@ -1168,6 +1352,13 @@ impl<'a> Formatter<'a> {
         } else {
             for (i, &next) in nodes[close + 1..].iter().enumerate() {
                 let text = self.node(next, depth)?;
+                let mut between = self.src[nodes[close + i].end_byte()..next.start_byte()].trim();
+                while !between.is_empty() {
+                    let end = between.find("*@").map_or(between.len(), |i| i + 2);
+                    out.push_str(&self.line(depth));
+                    out.push_str(&between[..end]);
+                    between = between[end..].trim_start();
+                }
                 if nodes[close + i].kind() == "comment" {
                     out.push_str(&self.line(depth));
                     out.push_str(text.trim_start());
@@ -1425,6 +1616,80 @@ mod tests {
                 ..Default::default()
             },
         );
+    }
+
+    /// Pages from real projects that the grammar alone refuses.
+    #[test]
+    fn valid_razor_outside_the_grammar() {
+        for (input, expected) in [
+            // An `@` inside the brackets of an expression.
+            (
+                "<p>@context[@column.Key]</p>",
+                "<p>@context[@column.Key]</p>\n",
+            ),
+            (
+                "<p @onclick=@(a=>F(a,  b)) style=@G(c,  d)>x</p><p @key=@F(a,  b)>y</p>",
+                "<p @onclick=@(a=>F(a,  b)) style=@G(c,  d)>x</p>\n<p @key=@F(a,  b)>y</p>\n",
+            ),
+            (
+                "@if(@T[\"C\"] != null && @T[\"C\"].A == @M.Id)\n{\n<p>x</p>\n}",
+                "@if (@T[\"C\"] != null && @T[\"C\"].A == @M.Id)\n{\n    <p>x</p>\n}\n",
+            ),
+            (
+                "@if (a)\n{\nvar s = $\"g_{@M.Id}\";\nif (P(@f.V(), out int v))\n{\n<p>x</p>\n}\n}",
+                "@if (a)\n{\n    var s = $\"g_{@M.Id}\";\n    if (P(@f.V(), out int v))\n    {\n        <p>x</p>\n    }\n}\n",
+            ),
+            // A comment does not end the `@if`.
+            (
+                "@if (a)\n{\n<p>x</p>\n}\n@* c *@\n\n@* d *@\nelse\n{\n<b>y</b>\n}",
+                "@if (a)\n{\n    <p>x</p>\n}\n@* c *@\n@* d *@\nelse\n{\n    <b>y</b>\n}\n",
+            ),
+            // Markup in the cases of a `switch` without an `@`.
+            (
+                "@if (a)\n{\nswitch (b)\n{\ncase C.D:\ncase C.E:\n<p>x</p>\nbreak;\ndefault:\nbreak;\n}\n}",
+                "@if (a)\n{\n    switch (b)\n    {\n        case C.D:\n        case C.E:\n            <p>x</p>\n            break;\n        default:\n            break;\n    }\n}\n",
+            ),
+            // Statements between and inside attributes.
+            (
+                "<input  id=\"a\" @if (b) { <text> checked=\"c\"  </text> }  />",
+                "<input id=\"a\" @if (b) { <text> checked=\"c\"  </text> } />\n",
+            ),
+            (
+                "<p  class=\"@if (a) { <text>b  c</text> } else { <text>d</text> } e\">x</p>",
+                "<p class=\"@if (a) { <text>b  c</text> } else { <text>d</text> } e\">x</p>\n",
+            ),
+            // No tag helper for this element.
+            (
+                "<!link  rel=\"a\"/>\n<!p  id=\"b\">x</!p>",
+                "<!link rel=\"a\" />\n<!p id=\"b\">x</!p>\n",
+            ),
+            // JSON as a page, and a byte order mark in the middle.
+            (
+                "{\n  \"a\": \"@F(\"b\").C\"\n}",
+                "{\n  \"a\": \"@F(\"b\").C\"\n}\n",
+            ),
+            (
+                "@page\n\u{feff}<P  A=\"@b\" />",
+                "@page\n\u{feff}<P A=\"@b\" />\n",
+            ),
+        ] {
+            check(input, expected.trim_end(), Options::default());
+        }
+        for broken in ["<p>x</p></p>", "<P A=\"@b\" ` B=\"c\" />", "<p>x</p"] {
+            assert!(format(broken, &Options::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn long_calls_keep_their_line_breaks() {
+        let input = "<p>\n@await H.P(\"Table\", new M\n{\nName = \"a long name for this table\", Other = new List<F> { new F(nameof(A.B)) }\n})\n</p>";
+        let expected = "<p>\n    @await H.P(\n        \"Table\",\n        new M { Name = \"a long name for this table\", Other = new List<F> { new F(nameof(A.B)) } }\n    )\n</p>\n";
+        check(input, expected.trim_end(), Options::default());
+        // A line break outside the brackets would end the expression.
+        let call = "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1)";
+        let input = format!("<p>@H.{call}.{call}.B(1,\n2)</p>");
+        let expected = format!("<p>@H.{call}.{call}.B(1, 2)</p>\n");
+        check(&input, expected.trim_end(), Options::default());
     }
 
     #[test]
