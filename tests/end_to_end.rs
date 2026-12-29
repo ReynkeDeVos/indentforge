@@ -650,8 +650,48 @@ fn yaml_preserves_workflows_and_compose_values() {
         "run: |\n  echo hi",
         "run: |+\n  echo hi\n\n\n",
         "run: >-\n  dotnet\n  test\n",
+        "run: |\n  a\n     \n\n  b\n   \nc: 1\n",
+        "run: >\n  a\n     \n  b\n",
     ] {
         assert_eq!(stable("ci.yaml", script), script);
+    }
+    assert_eq!(
+        stable(
+            "ci.yml",
+            "a:\n    - |\n        b\n          \n     \n        c\n"
+        ),
+        "a:\n  - |\n    b\n      \n\n    c\n"
+    );
+    // An empty block, and a header on a line of its own.
+    for (script, expected) in [
+        (
+            "a:\n  x: |\n  \nb: |+\n  z\n\n",
+            "a:\n  x: |\n\nb: |+\n  z\n\n",
+        ),
+        (
+            "a: &c\n  |\n    x\n   \n    y\nb: |+\n  z\n\n",
+            "a: &c |\n  x\n\n  y\nb: |+\n  z\n\n",
+        ),
+        (
+            "a: &c\n  |\n    x\n   \n      \n    y\n",
+            "a: &c |\n  x\n\n    \n  y\n",
+        ),
+        (
+            "a: !<tag:yaml.org,2002:str>\n  |\n    x\n    \n      \n    y\n",
+            "a: !<tag:yaml.org,2002:str> |\n  x\n\n    \n  y\n",
+        ),
+        ("run: |+\n  a\n\t\n", "run: |+\n  a\n"),
+    ] {
+        assert_eq!(stable("ci.yml", script), expected);
+    }
+    // Spaces after the last line break belong to the value only if they are deeper than the text.
+    for (script, expected) in [
+        ("run: |\n  a\n ", "run: |\n  a\n"),
+        ("run: |\n  a\n    ", "run: |\n  a\n    "),
+        ("run: |\n  a  ", "run: |\n  a  "),
+        ("run: a\n  ", "run: a\n"),
+    ] {
+        assert_eq!(stable("ci.yml", script), expected);
     }
     assert_eq!(
         stable("both.yml", "---\nx:   yes\n---\nx:   'no'"),
@@ -1368,6 +1408,9 @@ fn conditional_templates_keep_branch_boundaries_and_validate_every_view() {
     assert!(out.contains("<Router\n    AppAssembly=\"a\""));
     assert!(out.contains("##endif*@\n    <Found />\n</Router>"));
     assert_eq!(format(&router, &out, Some(32)).unwrap(), out);
+    // A template between `}` and `else` is not a comment.
+    let page = "@foreach (var a in b)\n{\n    if (a)\n    {\n        <p>x</p>\n    }\n@*#if (Auth)\n    else if (c)\n    {\n        <p>y</p>\n    }\n##endif*@\n    else\n    {\n        <p>z</p>\n    }\n}\n";
+    assert_eq!(format(&router, page, None).unwrap(), page);
     assert!(
         format(
             &router,

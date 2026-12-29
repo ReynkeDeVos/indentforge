@@ -264,6 +264,19 @@ A formatter update should never surprise you with a large diff. Indentforge foll
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
 
+### 0.4.2 (not released yet)
+
+**These files were refused and are formatted now:** Razor pages with a comment `@* … *@` between the `}` of an `if` without `@` and its `else`, Razor pages with a byte order mark in the middle, and YAML text blocks with lines that contain only spaces.
+
+**A YAML file that ends with spaces** after a text block keeps the last line break of the block.
+
+**A tag with a stray quote** stays as it is. Before, spaces in the next value could get lost:
+
+```razor
+<p a="b"//"
+   c="d  e">
+```
+
 ### 0.4.1
 
 **Comments behind a list item stay on their line.** Before, they moved to a line of their own, where they seemed to describe the next item.
