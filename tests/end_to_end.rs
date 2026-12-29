@@ -672,6 +672,11 @@ fn yaml_preserves_workflows_and_compose_values() {
             "a: &c\n  |\n    x\n   \n    y\nb: |+\n  z\n\n",
             "a: &c |\n  x\n\n  y\nb: |+\n  z\n\n",
         ),
+        (
+            "a: &c\n  |\n    x\n   \n      \n    y\n",
+            "a: &c |\n  x\n\n    \n  y\n",
+        ),
+        ("run: |+\n  a\n\t\n", "run: |+\n  a\n"),
     ] {
         assert_eq!(stable("ci.yml", script), expected);
     }

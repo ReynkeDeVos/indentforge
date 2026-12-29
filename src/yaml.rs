@@ -14,27 +14,31 @@ pub fn format(text: &str, opts: &Options) -> Result<String, String> {
         pretty_yaml::format_text(text, &config)
             .map_err(|e| format!("YAML at byte {}: {}", e.offset(), e.message()))
     };
-    let output = keep_ending(text, format(text)?);
-    if verify(text, &output).is_err()
-        && let Some(marked) = mark_blank_lines(text)
-        && let Ok(marked) = format(&marked)
-    {
-        let marked = keep_ending(text, marked.replace(MARK, ""));
-        if verify(text, &marked).is_ok() {
-            return Ok(marked);
-        }
+    let output = format(text)?;
+    let good = |output: &String| verify(text, output).is_ok();
+    // Spaces can follow the last line break of a block.
+    let first = keep_ending(text, &output, &['\n', ' ']);
+    if good(&first) {
+        return Ok(first);
     }
-    Ok(output)
+    let marked = mark_blank_lines(text).and_then(|marked| format(&marked).ok());
+    let marked = marked.map(|marked| keep_ending(text, &marked.replace(MARK, ""), &['\n', ' ']));
+    Ok(marked
+        .filter(good)
+        .unwrap_or_else(|| keep_ending(text, &output, &['\n'])))
 }
 
-/// A final block scalar can include every line break at the end in its value.
-fn keep_ending(text: &str, mut output: String) -> String {
-    output.truncate(output.trim_end_matches('\n').len());
-    // Spaces can follow the last one. If they belong to the value, the output has them.
-    let breaks = |text: &str| text[text.trim_ascii_end().len()..].matches('\n').count();
-    let missing = breaks(text).saturating_sub(breaks(&output));
-    output.push_str(&"\n".repeat(missing));
-    output
+/// A final block scalar can include every line break at the end in its value. `skip` are the
+/// characters to look for them in. If the output already ends with spaces, they are part of it.
+fn keep_ending(text: &str, output: &str, skip: &[char]) -> String {
+    let output = output.trim_end_matches('\n');
+    let breaks = |text: &str| {
+        text[text.trim_end_matches(skip).len()..]
+            .matches('\n')
+            .count()
+    };
+    let missing = breaks(text).saturating_sub(breaks(output));
+    output.to_owned() + &"\n".repeat(missing)
 }
 
 /// None if no line in a block scalar has only spaces that belong to its value.
@@ -52,10 +56,17 @@ fn mark_blank_lines(text: &str) -> Option<String> {
         ) {
             continue;
         }
-        // The lines after the one with the `|`.
+        // The lines after the one with the `|`, which can follow an anchor on a line of its own.
+        let header = |line: &str| {
+            let line = line.split(" #").next().unwrap_or_default().trim_end();
+            line.trim_end_matches(|c: char| c == '+' || c == '-' || c.is_ascii_digit())
+                .ends_with(['|', '>'])
+        };
+        let start = span.start.line().checked_sub(1)?;
+        let start = start + 1 + lines.get(start..)?.iter().position(|line| header(line))?;
         let end = span.end.line() - usize::from(span.end.col() == 0);
         let end = end.min(lines.len());
-        let body = lines.get_mut(span.start.line()..end)?;
+        let body = lines.get_mut(start..end)?;
         let spaces = |line: &str| line.len() - line.trim_start_matches(' ').len();
         let Some(first) = body.iter().find(|line| !line.trim().is_empty()) else {
             continue;

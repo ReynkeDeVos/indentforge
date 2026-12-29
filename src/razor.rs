@@ -1351,8 +1351,8 @@ impl<'a> Formatter<'a> {
             self.unclear.set(true);
             return None;
         }
-        // The attribute has an expression that is not a node. Its code can have any quotes.
-        let mut code = false;
+        // Where the name of an attribute starts in `word`.
+        let mut name = 0;
         let mut atoms = nodes
             .iter()
             .filter(|n| n.kind().starts_with("razor_"))
@@ -1411,17 +1411,15 @@ impl<'a> Formatter<'a> {
             }
             let ch = self.src[pos..].chars().next().unwrap();
             pos += ch.len_utf8();
-            // Not in `a@b.org` or `@@`.
-            code |= ch == '@'
-                && !rest[..pos - 1].ends_with(|c: char| c == '@' || c.is_alphanumeric())
-                && !rest[pos..].starts_with('@');
             if quote == Some(ch) {
                 quote = None;
+                name = word.len() + 1;
             } else if quote.is_none() {
                 if ch == '"' || ch == '\'' {
-                    // After anything but a `=` it does not start a value, as in `a="b"//" c="d"`.
-                    // Where the next value starts is a guess then.
-                    if !word.ends_with('=') && !code {
+                    // Only the first `=` after a name starts a value. In `a="b"//" c="d"` nobody
+                    // knows where the next value starts.
+                    let name = word.get(name..)?.strip_suffix('=')?;
+                    if name.trim_start_matches('/').is_empty() || name.contains('=') {
                         return None;
                     }
                     quote = Some(ch);
@@ -1430,7 +1428,7 @@ impl<'a> Formatter<'a> {
                     pos = range.end - rest.len();
                     if !word.is_empty() && !word.ends_with('=') && !rest.starts_with('=') {
                         chunks.push(std::mem::take(&mut word));
-                        code = false;
+                        name = 0;
                     }
                     continue;
                 }
@@ -1440,7 +1438,7 @@ impl<'a> Formatter<'a> {
         if !word.is_empty() {
             chunks.push(word);
         }
-        Some(chunks)
+        quote.is_none().then_some(chunks)
     }
 
     /// The body of a script or style with the line breaks around it.
@@ -2086,6 +2084,8 @@ mod tests {
             "<p   a=\"b\"//\"\n c=\"d\"\n f   >x</p>",
             "<p   a=\"b@c.org\"//\"\n c=\"d  e@f\"\n g>x</p>",
             "<p   a='b @@c'//'\n c='d  e'\n g/>",
+            "<p   a='@class'//'\n c='d  @class'\n g>x</p>",
+            "<p   a=\"b\"//=\"\n c=\"d  e==\"\n g>x</p>",
         ] {
             check(tag, tag, Options::default());
         }

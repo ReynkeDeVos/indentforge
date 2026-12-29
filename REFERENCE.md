@@ -270,7 +270,12 @@ Pin the version in your project so that every developer, editor and pipeline giv
 
 **A YAML file that ends with spaces** after a text block keeps the last line break of the block.
 
-**A tag with a stray quote**, such as `<p a="b"//" c="d  e">`, stays as it is. Before, spaces in the next value could get lost.
+**A tag with a stray quote** stays as it is. Before, spaces in the next value could get lost:
+
+```razor
+<p a="b"//"
+   c="d  e">
+```
 
 ### 0.4.1
 
