@@ -6,6 +6,10 @@ use std::borrow::Cow;
 const MARK: char = '\u{e000}';
 
 pub fn format(text: &str, opts: &Options) -> Result<String, String> {
+    attempt(text, opts, true)
+}
+
+fn attempt(text: &str, opts: &Options, twice: bool) -> Result<String, String> {
     let mut config = pretty_yaml::config::FormatOptions::default();
     config.layout.print_width = opts.width;
     config.layout.indent_width = opts.tab_width;
@@ -25,6 +29,8 @@ pub fn format(text: &str, opts: &Options) -> Result<String, String> {
     let marked = marked.map(|marked| keep_ending(text, &marked.replace(MARK, ""), &['\n', ' ']));
     Ok(marked
         .filter(good)
+        // A mark on the wrong line often shows up in a second pass.
+        .filter(|output| !twice || attempt(output, opts, false).as_ref() == Ok(output))
         .unwrap_or_else(|| keep_ending(text, &output, &['\n'])))
 }
 
@@ -58,9 +64,11 @@ fn mark_blank_lines(text: &str) -> Option<String> {
         }
         // The lines after the one with the `|`, which can follow an anchor on a line of its own.
         let header = |line: &str| {
-            let line = line.split(" #").next().unwrap_or_default().trim_end();
-            line.trim_end_matches(|c: char| c == '+' || c == '-' || c.is_ascii_digit())
-                .ends_with(['|', '>'])
+            let words = line.split_whitespace().take_while(|w| !w.starts_with('#'));
+            let digits = |c: char| c == '+' || c == '-' || c.is_ascii_digit();
+            words
+                .last()
+                .is_some_and(|w| matches!(w.trim_end_matches(digits), "|" | ">"))
         };
         let start = span.start.line().checked_sub(1)?;
         let start = start + 1 + lines.get(start..)?.iter().position(|line| header(line))?;

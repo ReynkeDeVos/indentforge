@@ -105,7 +105,14 @@ fn view(src: &str, mask: Mask) -> Vec<u8> {
     let mut bytes = src.as_bytes().to_vec();
     if mask == Mask::More {
         for (at, mark) in src.match_indices('\u{feff}') {
-            bytes[at..at + mark.len()].fill(b'x');
+            // After a letter an `@` is text.
+            let end = at + mark.len();
+            let fill = if src[end..].starts_with('@') {
+                b' '
+            } else {
+                b'x'
+            };
+            bytes[at..end].fill(fill);
         }
         for comments in before_else(src) {
             bytes[comments].fill(b' ');
@@ -1373,6 +1380,9 @@ impl<'a> Formatter<'a> {
                     (depth, self.opts.width.saturating_sub(used))
                 });
                 word.push_str(&self.attribute(n, wrap));
+                if n.kind() == "razor_html_attribute" {
+                    name = word.len();
+                }
                 pos = n.end_byte();
                 atoms.next();
                 continue;
@@ -2073,6 +2083,16 @@ mod tests {
         let input =
             "@code {\nT R => @<p>@if (a) { if (b) { <i>x</i> } @* c *@ else { <b>y</b> } }</p>;\n}";
         check(input, input, Options::default());
+        let input = "\n\u{feff}@if (a)\n{\n<p>x</p>\n<p>y</p>\n}";
+        assert_eq!(
+            format_rare(input, &Options::default()).unwrap(),
+            "\n\u{feff}@if (a)\n{\n    <p>x</p>\n    <p>y</p>\n}"
+        );
+        check(
+            "<p   @onclick=\"F(1,2)\"c=\"d  e\"   f>x</p>",
+            "<p @onclick=\"F(1, 2)\"c=\"d  e\" f>x</p>",
+            Options::default(),
+        );
         // Here the comment is part of a string.
         let input = "@foreach (var a in b)\n{\nif (a)\n{\n<p>x</p>\n}\n@* c *@\nelse\n{\nvar s = @\"} @* \";\nvar t = \" *@ else { \";\n}\n}";
         assert!(format_rare(input, &Options::default()).is_err());
