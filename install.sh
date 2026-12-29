@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install one release into user-owned paths. Never replace an editor config.
 set -eu
-version=0.4.0
+version=0.4.1
 base=${INDENTFORGE_DOWNLOADS:-https://github.com/ReynkeDeVos/indentforge/releases/download/v$version}
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 dir=${XDG_DATA_HOME:-"$HOME/.local/share"}/indentforge/$version
