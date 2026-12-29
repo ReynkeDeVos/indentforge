@@ -1,8 +1,9 @@
 use crate::{Braces, LabelIndent, Language, Options};
 use anyhow::{Result, anyhow, bail};
-use ec4rs::{ConfigFile, Properties, PropertiesSource, Section};
+use ec4rs::{ConfigParser, Properties, PropertiesSource, Section};
 use std::{
     collections::HashMap,
+    io::Cursor,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -13,6 +14,8 @@ pub struct Settings {
     pub eol: &'static str,
     pub bom: bool,
     pub final_newline: bool,
+    /// Set with `generated_code = true`. The file stays as it is.
+    pub generated_code: bool,
 }
 
 impl Settings {
@@ -163,6 +166,7 @@ impl Settings {
             eol,
             bom,
             final_newline: flag("insert_final_newline", true),
+            generated_code: flag("generated_code", false),
         })
     }
 }
@@ -228,22 +232,18 @@ struct Parsed {
     sections: Vec<Section>,
 }
 
-// The .editorconfig files for one directory, outermost first. None if one has an invalid section.
-type Chain = Option<Vec<Arc<Parsed>>>;
+/// The .editorconfig files for one directory, outermost first.
+type Chain = Vec<Arc<Parsed>>;
 
 /// The .editorconfig files read so far. Use a new one to see later changes.
 #[derive(Default)]
 pub struct ConfigCache(Mutex<HashMap<PathBuf, Chain>>);
 
 impl ConfigCache {
-    // Same result as ec4rs::properties_of, which reads and parses every file again on each call.
+    // Like ec4rs::properties_of, which reads and parses every file again on each call.
     fn properties(&self, path: &Path) -> Result<Properties> {
-        let Some(files) = path.parent().and_then(|dir| self.chain(dir)) else {
-            // Let ec4rs report the file and line.
-            return Ok(ec4rs::properties_of(path)?);
-        };
         let mut props = Properties::new();
-        for file in files {
+        for file in path.parent().map_or_else(Vec::new, |dir| self.chain(dir)) {
             let relative = path.strip_prefix(&file.dir).unwrap_or(path);
             for section in &file.sections {
                 section.apply_to(&mut props, relative)?;
@@ -256,26 +256,32 @@ impl ConfigCache {
         if let Some(known) = self.0.lock().unwrap().get(dir) {
             return known.clone();
         }
-        let load = || {
-            // ec4rs also skips files it cannot open.
-            let own = ConfigFile::open(dir.join(".editorconfig")).ok();
-            let mut files = match dir.parent() {
-                Some(parent) if !own.as_ref().is_some_and(|f| f.reader.is_root) => {
-                    self.chain(parent)?
-                }
-                _ => Vec::new(),
-            };
-            if let Some(file) = own {
-                files.push(Arc::new(Parsed {
-                    dir: dir.to_owned(),
-                    sections: file.collect::<Result<_, _>>().ok()?,
-                }));
-            }
-            Some(files)
+        // ec4rs also skips files it cannot open.
+        let own = std::fs::read(dir.join(".editorconfig"))
+            .ok()
+            .and_then(|bytes| ConfigParser::new(Cursor::new(valid_lines(&bytes))).ok());
+        let mut files = match dir.parent() {
+            Some(parent) if !own.as_ref().is_some_and(|f| f.is_root) => self.chain(parent),
+            _ => Vec::new(),
         };
-        let files = load();
+        if let Some(file) = own {
+            files.push(Arc::new(Parsed {
+                dir: dir.to_owned(),
+                sections: file.flatten().collect(),
+            }));
+        }
         let mut known = self.0.lock().unwrap();
         known.insert(dir.to_owned(), files.clone());
         files
     }
+}
+
+/// ec4rs gives up on the whole file at an invalid line, such as `key =`. Other tools skip the line.
+fn valid_lines(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|line| ConfigParser::new(line.as_bytes()).is_ok())
+        .flat_map(|line| [line, "\n"])
+        .collect()
 }
