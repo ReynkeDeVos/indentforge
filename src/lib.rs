@@ -335,8 +335,11 @@ pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> 
         bail!("unsupported file extension .{ext}")
     };
     let opts = &cfg.options;
-    // Some editors have added a second byte order mark.
-    let text = source.trim_start_matches('\u{feff}');
+    let mut text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    // Some editors have added a second byte order mark, which the C# grammar refuses.
+    if lang == Language::CSharp {
+        text = text.trim_start_matches('\u{feff}');
+    }
     let normalized;
     let text = if text.contains('\r') {
         normalized = text.replace("\r\n", "\n").replace('\r', "\n");

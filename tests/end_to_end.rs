@@ -1524,6 +1524,9 @@ fn generated_code_and_byte_order_marks() {
         run("A.cs", &format!("\u{feff}\u{feff}{class}")),
         format!("\u{feff}{formatted}")
     );
+    // Razor pages keep both, as in 0.4.0.
+    let page = "\u{feff}\u{feff}@page\n<p>x</p>\n";
+    assert_eq!(run("A.cshtml", page), page);
 }
 
 #[test]

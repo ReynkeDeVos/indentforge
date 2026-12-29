@@ -1,5 +1,5 @@
 # Projects for projects.sh: name, repository, revision. Lines with ! are files it must reject.
-# All of them are invalid or templates, except test-database.yml.
+# All of them are invalid or templates, except test-database.yml and DatePickerDoubleClickToDate.razor.
 
 MudBlazor https://github.com/MudBlazor/MudBlazor 2d05047c0bee7d34b1407c7768958daf6208ed7a
 
@@ -14,6 +14,7 @@ eShop https://github.com/dotnet/eShop f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
 fluentui-blazor https://github.com/microsoft/fluentui-blazor feb48a6c4bbeadf5365c28754bcb4dd584f2b3b6
 ! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/DebugPages/WidthParameterPage.razor
 ! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/Documentation/Components/Charts/FunnelChart/Examples/FunnelChartDefaultRTL.razor
+! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/Documentation/Components/DateTime/DatePicker/Examples/DatePickerDoubleClickToDate.razor
 ! fluentui-blazor/src/Core/Components/Field/FluentField.razor.css
 ! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.ApiService/Program.cs
 ! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.Tests/WebTests.cs

@@ -21,6 +21,8 @@ pub(crate) struct Place {
     pub nesting: usize,
     /// Leave scripts and styles as written, so that nothing but whitespace changes.
     pub keep: bool,
+    /// Formats a result again to check it.
+    pub second: bool,
 }
 
 pub(crate) fn has_embedded(src: &str) -> bool {
@@ -48,7 +50,18 @@ pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<St
             // The scripts are checked on their own.
             render(src, opts, place, mask)
         };
-        recover(Mask::Some).or_else(|_| recover(Mask::All))
+        recover(Mask::Some).or_else(|_| {
+            let output = recover(Mask::All)?;
+            // These masks are guesses. A wrong one often shows up in a second pass.
+            let second = Place {
+                second: true,
+                ..place
+            };
+            if !place.second && format_at(&output, opts, second)? != output {
+                return Err(original.clone());
+            }
+            Ok(output)
+        })
     })
 }
 
@@ -175,7 +188,7 @@ fn view(src: &str, all: bool) -> Vec<u8> {
             continue;
         }
         if rest.starts_with(b"<") {
-            if all && rest.starts_with(b"<!--") && budget.get() > 0 {
+            if all && i >= tag.end && rest.starts_with(b"<!--") && budget.get() > 0 {
                 let end = find(rest, b"-->").map(|len| i + len + 3);
                 if let Some(end) = spend(i, end) {
                     i = end;
@@ -287,11 +300,6 @@ fn view(src: &str, all: bool) -> Vec<u8> {
             i += name;
             continue;
         }
-        if all && rest.starts_with("\u{feff}".as_bytes()) {
-            bytes[i..i + 3].fill(b' ');
-            i += 3;
-            continue;
-        }
         // `switch` is C# here, but the grammar takes markup only in the cases of an `@switch`.
         if all
             && rest.starts_with(b"switch")
@@ -327,7 +335,9 @@ fn view(src: &str, all: bool) -> Vec<u8> {
             continue;
         }
         if all
-            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && !src
+                .get(..i)
+                .is_some_and(|before| before.ends_with(char::is_alphanumeric))
             && let Some(len) = implicit(rest, balanced)
         {
             let unquoted = i > 1
@@ -474,12 +484,9 @@ fn comments_before_else(src: &[u8]) -> Option<Vec<u8>> {
     let mut out = None;
     let mut pos = 0;
     let mut string = false;
-    let mut escaped = false;
     while let Some(start) = find(&src[pos..], b"@*").map(|i| pos + i) {
         for &c in &src[pos..start] {
-            let quote = c == b'"' && !escaped;
-            string = c != b'\n' && (string != quote);
-            escaped = c == b'\\' && !escaped;
+            string = c != b'\n' && (string != (c == b'"'));
         }
         let mut rest = &src[start..];
         if find(&rest[2..], b"*@").is_none() {
@@ -664,9 +671,10 @@ fn render(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String,
         .set_language(&tree_sitter_razor_modern::LANGUAGE.into())
         .map_err(|e| e.to_string())?;
     let recover = mask != Mask::Comments;
+    let all = mask == Mask::All;
     let mask = |src: &str| {
         if recover {
-            Some(view(src, mask == Mask::All))
+            Some(view(src, all))
         } else {
             comments_before_else(src.as_bytes())
         }
@@ -683,6 +691,7 @@ fn render(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String,
         before: place.before,
         keep: place.keep,
         recover,
+        all,
     };
     let nodes = children(root);
     if nodes
@@ -824,6 +833,8 @@ struct Formatter<'a> {
     before: usize,
     keep: bool,
     recover: bool,
+    /// The page needs `Mask::All`.
+    all: bool,
 }
 
 impl<'a> Formatter<'a> {
@@ -879,8 +890,7 @@ impl<'a> Formatter<'a> {
             // `view` gives a plain `switch` the space before it. In HTML it is only text.
             if n.kind() == "razor_switch"
                 && self.raw(n).starts_with(char::is_whitespace)
-                && n.parent()
-                    .is_some_and(|p| p.kind() == "element" || p.parent().is_none())
+                && !n.parent().is_some_and(|p| code_block(p.kind()))
             {
                 return Err("Unsupported `switch` in text".into());
             }
@@ -1260,17 +1270,30 @@ impl<'a> Formatter<'a> {
             }
             // The recovery tree can hide a whole unquoted lambda behind a
             // placeholder. Keep its spaces and nested quotes inside one attribute.
+            if self.recover
+                && !self.all
+                && self.src[pos..range.end].starts_with("@(")
+                && let Some(end) = balanced(self.src.as_bytes(), pos + 1, b')')
+                && end <= range.end
+            {
+                word.push_str(&self.src[pos..end]);
+                pos = end;
+                while atoms.peek().is_some_and(|atom| atom.start_byte() < end) {
+                    atoms.next();
+                }
+                continue;
+            }
             let rest = &self.src[..range.end];
-            if self.recover && rest[pos..].starts_with("@@") {
+            if self.all && rest[pos..].starts_with("@@") {
                 word.push_str("@@");
                 pos += 2;
                 continue;
             }
-            if self.recover
+            if self.all
                 && attempts > 0
                 && (rest[pos..].starts_with("@(")
                     || rest[pos..].starts_with('@')
-                        && !rest[..pos].ends_with(|c: char| c.is_ascii_alphanumeric()))
+                        && !rest[..pos].ends_with(char::is_alphanumeric))
             {
                 let bytes = rest.as_bytes();
                 let end = if rest[pos..].starts_with("@(") {
@@ -1606,6 +1629,29 @@ fn statement_block(n: Node) -> bool {
     )
 }
 
+/// Whether the children of this node are C# statements.
+fn code_block(kind: &str) -> bool {
+    matches!(
+        kind,
+        "block"
+            | "razor_block"
+            | "razor_if"
+            | "razor_else"
+            | "razor_else_if"
+            | "razor_for"
+            | "razor_foreach"
+            | "razor_while"
+            | "razor_do_while"
+            | "razor_switch_case"
+            | "razor_switch_default"
+            | "razor_lock"
+            | "razor_compound_using"
+            | "razor_try"
+            | "razor_catch"
+            | "razor_finally"
+    )
+}
+
 fn markup(n: Node) -> bool {
     n.kind().starts_with("razor_")
         || matches!(
@@ -1843,14 +1889,10 @@ mod tests {
                 "@code{object R=@<a href=\"mailto:a@for.org\" title=\"use @if\">x</a>;}",
                 "@code\n{\n    object R = @<a href=\"mailto:a@for.org\" title=\"use @if\">x</a>;\n}\n",
             ),
-            // JSON as a page, and a byte order mark in the middle.
+            // JSON as a page.
             (
                 "{\n  \"a\": \"@F(\"b\").C\"\n}",
                 "{\n  \"a\": \"@F(\"b\").C\"\n}\n",
-            ),
-            (
-                "@page\n\u{feff}<P  A=\"@b\" />",
-                "@page\n\u{feff}<P A=\"@b\" />\n",
             ),
         ] {
             check(input, expected.trim_end(), Options::default());
@@ -1889,16 +1931,38 @@ mod tests {
                 "<!-- don't -->\n@if (x)\n{\n    <!p>a</!p>\n}\n<!-- it's -->",
             ),
             (
-                "@page\n\u{feff}@if (a)\n{\n    switch (b)\n    {\n        case 1:\n        <p>x</p>\n        break;\n    }\n}",
-                "@page\n\u{feff}@if (a)\n{\n    switch (b)\n    {\n        case 1:\n            <p>x</p>\n            break;\n    }\n}",
+                "@if (x) { var a = @\"C:\\\"; } @* c *@ else { <p>y</p> }",
+                "@if (x)\n{\n    var a = @\"C:\\\";\n}\n@* c *@\nelse\n{\n    <p>y</p>\n}",
+            ),
+            (
+                "<div title=\"<!--\" class=\"@a[@b]\">a</div>\n<!-- end -->",
+                "<div title=\"<!--\" class=\"@a[@b]\">a</div>\n<!-- end -->",
+            ),
+            (
+                "<!p>x</!p>\n<p title='\u{e9}@foo(' a='1' b=1) id='c  d'>x</p>",
+                "<!p>x</!p>\n<p title='\u{e9}@foo(' a='1' b=1) id='c  d'>x</p>",
             ),
             ("<!my_p  a=\"b\">x</!my_p>", "<!my_p a=\"b\">x</!my_p>"),
         ] {
             check(input, expected, Options::default());
         }
         // This `switch` is text.
-        let input = "<!p>x</!p>\n<div>\n    Hello, switch (x)\n    {\n        case 1:\n            <p>x</p>\n    }\n</div>";
-        assert!(format(input, &Options::default()).is_err());
+        for start in ["<!p>x</!p>\n<div>", "@section A\n{"] {
+            let end = if start.ends_with('{') { "}" } else { "</div>" };
+            let input = format!(
+                "{start}\n    Hello, switch(x+y) {{\n        case 1:\n            <p>x</p>\n    }}\n{end}"
+            );
+            assert!(format(&input, &Options::default()).is_err());
+        }
+        // Pages that 0.4.0 formats.
+        let mask = "<table>\n    <tbody>\n    <tr></tr>\n</table>\n";
+        for line in [
+            "<p title='\u{e9}@foo(' a='1' b=1) id='c  d'>x</p>",
+            "<p title=\"x @@if (a) { b\" data-c=\"}\">y</p>",
+        ] {
+            let page = format!("{mask}{line}");
+            check(&page, &page, Options::default());
+        }
         // This one needs only the first masks. The others would read the string as a tag.
         let input = "<table><tbody><tr></tr></table>\n@if (x)\n{\nvar s = \"<div \";\n@if (y)\n{\n<p>x</p>\n}\nvar t = \">\";\n}";
         let output = format(input, &Options::default()).unwrap();
