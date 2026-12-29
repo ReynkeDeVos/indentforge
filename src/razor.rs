@@ -35,43 +35,55 @@ pub(crate) fn format_at(src: &str, opts: &Options, place: Place) -> Result<Strin
 
 pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<String, String> {
     render(src, opts, place, Mask::None).or_else(|original| {
-        let recover = |mask| {
-            let keep = Place {
-                keep: true,
-                ..place
-            };
-            let output = render(src, opts, keep, mask)?;
-            if !crate::same_text(src, &output) {
-                return Err(original.clone());
-            }
-            if place.keep || !has_embedded(src) {
+        let format = || {
+            if let Ok(output) = recover(src, opts, place, Mask::Some) {
                 return Ok(output);
             }
-            // The scripts are checked on their own.
-            render(src, opts, place, mask)
-        };
-        let twice = |mask| {
-            let output = recover(mask)?;
+            let output = recover(src, opts, place, Mask::All)?;
             // These masks are guesses. A wrong one often shows up in a second pass.
             let second = Place {
                 second: true,
                 ..place
             };
             if !place.second && format_at(&output, opts, second)? != output {
-                return Err(original.clone());
+                return Err(UNSTABLE.into());
             }
             Ok(output)
         };
-        recover(Mask::Some)
-            .or_else(|_| twice(Mask::All))
-            .or_else(|error| {
-                if src.contains('\u{feff}') || !before_else(src).is_empty() {
-                    twice(Mask::More)
-                } else {
-                    Err(error)
-                }
-            })
+        format().map_err(|_: String| original)
     })
+}
+
+const UNSTABLE: &str = "a second pass would change the result";
+
+/// For whole pages that `format` refuses because of a comment before `else` or a byte order mark in
+/// the middle.
+pub fn format_rare(src: &str, opts: &Options) -> Result<String, String> {
+    if src.starts_with('\u{feff}') || !src.contains('\u{feff}') && before_else(src).is_empty() {
+        return Err("nothing to hide".into());
+    }
+    let format_rare = |src: &str| recover(src, opts, Place::default(), Mask::More);
+    let output = format_rare(src)?;
+    if format(&output, opts).or_else(|_| format_rare(&output))? != output {
+        return Err(UNSTABLE.into());
+    }
+    Ok(output)
+}
+
+fn recover(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String, String> {
+    let keep = Place {
+        keep: true,
+        ..place
+    };
+    let output = render(src, opts, keep, mask)?;
+    if !crate::same_text(src, &output) {
+        return Err("formatting would change the text".into());
+    }
+    if place.keep || !has_embedded(src) {
+        return Ok(output);
+    }
+    // The scripts are checked on their own.
+    render(src, opts, place, mask)
 }
 
 /// How much of a page is hidden from the grammar.
@@ -82,7 +94,7 @@ enum Mask {
     Some,
     /// Also text that can have another meaning elsewhere. Only for pages that fail without it.
     All,
-    /// Also comments before `else` and byte order marks in the middle.
+    /// Also comments before `else` and byte order marks. Only in `format_rare`.
     More,
 }
 
@@ -92,11 +104,11 @@ fn view(src: &str, mask: Mask) -> Vec<u8> {
     let all = matches!(mask, Mask::All | Mask::More);
     let mut bytes = src.as_bytes().to_vec();
     if mask == Mask::More {
-        for comments in before_else(src) {
-            bytes[comments].fill(b' ');
-        }
         for (at, mark) in src.match_indices('\u{feff}') {
             bytes[at..at + mark.len()].fill(b'x');
+        }
+        for comments in before_else(src) {
+            bytes[comments].fill(b' ');
         }
     }
     // The first text of a file starts with a letter in the grammar.
@@ -1251,7 +1263,13 @@ impl<'a> Formatter<'a> {
         end: &str,
         depth: usize,
     ) -> (String, Option<Language>) {
-        let mut chunks = self.attributes(range.clone(), nodes, None);
+        let as_is = || {
+            let tag = &self.src[range.start..range.end + end.len()];
+            (tag.to_owned(), None)
+        };
+        let Some(mut chunks) = self.attributes(range.clone(), nodes, None) else {
+            return as_is();
+        };
         let code: Vec<_> = chunks[1..]
             .iter()
             .map(|chunk| self.code(&chunks[0], chunk))
@@ -1273,7 +1291,9 @@ impl<'a> Formatter<'a> {
             return (chunks.join(" ") + close, language);
         }
         // Each attribute has its own line now. Break the C# in those that are still too long.
-        let mut wrapped = self.attributes(range, nodes, Some(depth + 1));
+        let Some(mut wrapped) = self.attributes(range.clone(), nodes, Some(depth + 1)) else {
+            return as_is();
+        };
         let room = self
             .opts
             .width
@@ -1316,17 +1336,22 @@ impl<'a> Formatter<'a> {
         Some((name.to_owned(), parts))
     }
 
-    fn attributes(&self, range: Range<usize>, nodes: &[Node], wrap: Option<usize>) -> Vec<String> {
+    /// None if the tag has to stay as it is.
+    fn attributes(
+        &self,
+        range: Range<usize>,
+        nodes: &[Node],
+        wrap: Option<usize>,
+    ) -> Option<Vec<String>> {
         let mut chunks = Vec::new();
         let mut word = String::new();
         let mut quote = None;
         let mut pos = range.start;
-        let whole = &self.src[range.clone()];
-        if self.all && !valid(whole) {
+        if self.all && !valid(&self.src[range.clone()]) {
             self.unclear.set(true);
-            return vec![whole.to_owned()];
+            return None;
         }
-        // An `@` that is not a node of its own. Its code can have any quotes.
+        // The attribute has an expression that is not a node. Its code can have any quotes.
         let mut code = false;
         let mut atoms = nodes
             .iter()
@@ -1386,15 +1411,18 @@ impl<'a> Formatter<'a> {
             }
             let ch = self.src[pos..].chars().next().unwrap();
             pos += ch.len_utf8();
-            code |= ch == '@';
+            // Not in `a@b.org` or `@@`.
+            code |= ch == '@'
+                && !rest[..pos - 1].ends_with(|c: char| c == '@' || c.is_alphanumeric())
+                && !rest[pos..].starts_with('@');
             if quote == Some(ch) {
                 quote = None;
             } else if quote.is_none() {
                 if ch == '"' || ch == '\'' {
-                    // After anything but a `=` it does not start a value, as in `a="b"" c="d"`.
-                    // Where the next value starts is a guess then, so the tag stays as it is.
+                    // After anything but a `=` it does not start a value, as in `a="b"//" c="d"`.
+                    // Where the next value starts is a guess then.
                     if !word.ends_with('=') && !code {
-                        return vec![whole.trim_ascii_end().to_owned()];
+                        return None;
                     }
                     quote = Some(ch);
                 } else if ch.is_ascii_whitespace() {
@@ -1412,7 +1440,7 @@ impl<'a> Formatter<'a> {
         if !word.is_empty() {
             chunks.push(word);
         }
-        chunks
+        Some(chunks)
     }
 
     /// The body of a script or style with the line breaks around it.
@@ -1430,7 +1458,9 @@ impl<'a> Formatter<'a> {
         let open = code_markup::opening(raw, raw.find(|c: char| !c.is_alphabetic() && c != '<')?)?;
         let close = raw.rfind("</")?;
         let tag = n.start_byte()..n.start_byte() + open - 1;
-        let language = language(&self.attributes(tag, &[], None));
+        let language = self
+            .attributes(tag, &[], None)
+            .and_then(|tag| language(&tag));
         let body = self.embedded(raw.get(open..close)?, language, depth);
         Some(format!("{}{body}{}", &raw[..open], &raw[close..]))
     }
@@ -2025,36 +2055,40 @@ mod tests {
         // Comments before the `else` of a plain `if`, and byte order marks in the middle.
         for (input, expected) in [
             (
-                "@foreach (var a in b)\n{\nif (a)\n{\n<p>x</p>\n}\n\n@* c *@\n@* d } *@\nelse if (e)\n{\n<p>y</p>\n}\n@* f *@\nelse{<p>z</p>}\n}",
-                "@foreach (var a in b)\n{\n    if (a)\n    {\n        <p>x</p>\n    }\n    @* c *@\n    @* d } *@\n    else if (e)\n    {\n        <p>y</p>\n    }\n    @* f *@\n    else\n    {\n        <p>z</p>\n    }\n}",
+                "@foreach (var a in b)\n{\nif (a)\n{\n<p>x</p>\n}\n\n@* c \u{feff}*@\n@* d } *@\nelse if (e)\n{\n<p>y</p>\n}\n@* f *@\nelse{<p>z</p>}\n}",
+                "@foreach (var a in b)\n{\n    if (a)\n    {\n        <p>x</p>\n    }\n    @* c \u{feff}*@\n    @* d } *@\n    else if (e)\n    {\n        <p>y</p>\n    }\n    @* f *@\n    else\n    {\n        <p>z</p>\n    }\n}",
             ),
             (
-                "\u{feff}<my-a  b=\"\u{feff}c  d\">x</my-a>\n\u{feff}<p>y  \u{feff}</p>",
-                "\u{feff}<my-a b=\"\u{feff}c  d\">x</my-a>\n\u{feff}<p>y  \u{feff}</p>",
+                "\n\u{feff}<my-a  b=\"\u{feff}c  d\">x</my-a>\n<p>y  \u{feff}</p>",
+                "\n\u{feff}<my-a b=\"\u{feff}c  d\">x</my-a>\n<p>y  \u{feff}</p>",
             ),
         ] {
-            check(input, expected, Options::default());
+            let options = Options::default();
+            assert!(format(input, &options).is_err());
+            assert_eq!(format_rare(input, &options).unwrap().trim_end(), expected);
+            assert_eq!(
+                format_rare(expected, &options).unwrap().trim_end(),
+                expected
+            );
         }
+        // The page is fine without this attempt, so the markup in it stays as it is.
+        let input =
+            "@code {\nT R => @<p>@if (a) { if (b) { <i>x</i> } @* c *@ else { <b>y</b> } }</p>;\n}";
+        check(input, input, Options::default());
         // Here the comment is part of a string.
         let input = "@foreach (var a in b)\n{\nif (a)\n{\n<p>x</p>\n}\n@* c *@\nelse\n{\nvar s = @\"} @* \";\nvar t = \" *@ else { \";\n}\n}";
-        assert!(format(input, &Options::default()).is_err());
+        assert!(format_rare(input, &Options::default()).is_err());
+        // Each run removes a mark at the start.
+        assert!(format_rare("\u{feff}\u{feff}<p>x</p>", &Options::default()).is_err());
         // A quote that does not start a value. Where the next one starts is a guess.
         for tag in [
             "<p   a=\"b\"//\"\n c=\"d  e\"\n f>x</p>",
-            "<p  a='b'' c='d  e'>x</p>",
-            "<p  a=b\"c d  e\" f>x</p>",
+            "<p   a=\"b\"//\"\n c=\"d\"\n f   >x</p>",
+            "<p   a=\"b@c.org\"//\"\n c=\"d  e@f\"\n g>x</p>",
+            "<p   a='b @@c'//'\n c='d  e'\n g/>",
         ] {
-            for page in [tag.to_owned(), format!("<p>@a[@b]</p>\n{tag}")] {
-                if let Ok(output) = format(&page, &Options::default()) {
-                    assert_eq!(output.trim_end(), page);
-                }
-            }
+            check(tag, tag, Options::default());
         }
-        check(
-            "<p   a=\"b\"//\"\n c=\"d  e\"\n f>x</p>",
-            "<p   a=\"b\"//\"\n c=\"d  e\"\n f>x</p>",
-            Options::default(),
-        );
         // This `switch` is text.
         for (start, end) in [
             ("<!p>x</!p>\n<div>", "</div>"),

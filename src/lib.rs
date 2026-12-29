@@ -363,7 +363,12 @@ pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> 
                 Ok(template::format(text, opts, false)?)
             }
             Language::CSharp => csharp::format(text, opts),
-            Language::Razor => razor::format(text, opts),
+            Language::Razor => match razor::format(text, opts) {
+                Err(error) if !template::applies(path, text, true)? => {
+                    razor::format_rare(text, opts).map_err(|_| error)
+                }
+                result => result,
+            },
             Language::Yaml => yaml::format(text, opts),
             Language::Xml => xml::format(text, opts),
             Language::Web => {
@@ -386,13 +391,7 @@ pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> 
         }
         Err(e) => bail!("{e}"),
     };
-    // A final YAML block scalar can include every trailing line break in its value.
     let preserve_ending = if lang == Language::Yaml {
-        result.truncate(result.trim_end_matches('\n').len());
-        // Spaces can follow the last line break. If they belong to the value, the result has them.
-        let breaks = |text: &str| text[text.trim_ascii_end().len()..].matches('\n').count();
-        let missing = breaks(text).saturating_sub(breaks(&result));
-        result.push_str(&"\n".repeat(missing));
         yaml::verify(text, &result)?
     } else {
         false

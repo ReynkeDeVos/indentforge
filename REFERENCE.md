@@ -266,11 +266,11 @@ Pin the version in your project so that every developer, editor and pipeline giv
 
 ### 0.4.2 (not released yet)
 
-**These files were refused and are formatted now:** Razor pages with a comment between the `}` of an `if` without `@` and its `else`, Razor pages with a byte order mark in the middle, and YAML text blocks with lines that contain only spaces.
+**These files were refused and are formatted now:** Razor pages with a comment `@* … *@` between the `}` of an `if` without `@` and its `else`, Razor pages with a byte order mark in the middle, and YAML text blocks with lines that contain only spaces.
 
 **A YAML file that ends with spaces** after a text block keeps the last line break of the block.
 
-**A tag with a stray quote**, such as `<p a="b"" c="d  e">`, stays as it is. Before, spaces in the next value could get lost.
+**A tag with a stray quote**, such as `<p a="b"//" c="d  e">`, stays as it is. Before, spaces in the next value could get lost.
 
 ### 0.4.1
 

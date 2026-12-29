@@ -14,13 +14,27 @@ pub fn format(text: &str, opts: &Options) -> Result<String, String> {
         pretty_yaml::format_text(text, &config)
             .map_err(|e| format!("YAML at byte {}: {}", e.offset(), e.message()))
     };
-    let output = format(text)?;
+    let output = keep_ending(text, format(text)?);
     if verify(text, &output).is_err()
         && let Some(marked) = mark_blank_lines(text)
+        && let Ok(marked) = format(&marked)
     {
-        return Ok(format(&marked)?.replace(MARK, ""));
+        let marked = keep_ending(text, marked.replace(MARK, ""));
+        if verify(text, &marked).is_ok() {
+            return Ok(marked);
+        }
     }
     Ok(output)
+}
+
+/// A final block scalar can include every line break at the end in its value.
+fn keep_ending(text: &str, mut output: String) -> String {
+    output.truncate(output.trim_end_matches('\n').len());
+    // Spaces can follow the last one. If they belong to the value, the output has them.
+    let breaks = |text: &str| text[text.trim_ascii_end().len()..].matches('\n').count();
+    let missing = breaks(text).saturating_sub(breaks(&output));
+    output.push_str(&"\n".repeat(missing));
+    output
 }
 
 /// None if no line in a block scalar has only spaces that belong to its value.
@@ -39,7 +53,8 @@ fn mark_blank_lines(text: &str) -> Option<String> {
             continue;
         }
         // The lines after the one with the `|`.
-        let end = span.end.line().min(lines.len());
+        let end = span.end.line() - usize::from(span.end.col() == 0);
+        let end = end.min(lines.len());
         let body = lines.get_mut(span.start.line()..end)?;
         let spaces = |line: &str| line.len() - line.trim_start_matches(' ').len();
         let Some(first) = body.iter().find(|line| !line.trim().is_empty()) else {
