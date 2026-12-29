@@ -761,6 +761,160 @@ fn sort_named_bindings_without_reordering_modules() {
 }
 
 #[test]
+fn sort_usings() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("a.cs");
+    let sorted = |extra: &str, code: &str| {
+        let config = format!("root=true\n[*.cs]\nindentforge_sort_usings=true\n{extra}");
+        fs::write(dir.path().join(".editorconfig"), config).unwrap();
+        let result = format(&file, code, None).unwrap();
+        assert_eq!(format(&file, &result, None).unwrap(), result);
+        result
+    };
+    let code = "\
+// License
+
+extern alias old;
+global using Xunit;
+using Zeta;
+using static System.Math; // Pi
+using app.Models;
+
+// For the lists.
+using System.Collections.Generic;
+using Json = System.Text.Json;
+using System;
+using App;
+using global::System.Linq;
+
+namespace A
+{
+    using C;
+    using B;
+
+    class D
+    {
+    }
+}
+";
+    let expected = "\
+// License
+
+extern alias old;
+global using Xunit;
+using System;
+// For the lists.
+using System.Collections.Generic;
+using app.Models;
+using App;
+using global::System.Linq;
+using Zeta;
+using static System.Math; // Pi
+using Json = System.Text.Json;
+
+namespace A
+{
+    using B;
+    using C;
+
+    class D
+    {
+    }
+}
+";
+    assert_eq!(sorted("", code), expected);
+    let grouped = sorted("dotnet_separate_import_directive_groups=true\n", code);
+    assert!(grouped.contains("old;\n\nglobal using Xunit;\n\nusing System;\n// For"));
+    assert!(
+        grouped.contains("Generic;\n\nusing app.Models;\n\nusing App;\n\nusing global::System.Linq;\n\nusing Zeta;\n\nusing static")
+    );
+    let mixed = sorted("dotnet_sort_system_directives_first=false\n", code);
+    assert!(
+        mixed
+            .contains("using app.Models;\nusing App;\nusing global::System.Linq;\nusing System;\n")
+    );
+    assert_eq!(
+        sorted("", "namespace A;\n\nusing C;\n\nusing B;\n"),
+        "namespace A;\n\nusing B;\nusing C;\n"
+    );
+    for (code, expected) in [
+        // Two comments on one line stay together.
+        (
+            "using C;\n/* a */ // b\nusing B;\nusing A;\n",
+            "using A;\n/* a */ // b\nusing B;\nusing C;\n",
+        ),
+        // The blank line before the code does not depend on the comment.
+        (
+            "using C;\nusing B; // b\nFoo();\n",
+            "using B; // b\nusing C;\n\nFoo();\n",
+        ),
+        (
+            "namespace A; // a\n\nusing C;\nusing B;\n",
+            "namespace A; // a\n\nusing B;\nusing C;\n",
+        ),
+        (
+            "using B;\nusing A;\n\n// indentforge-ignore\nclass C { int x; }\n",
+            "using A;\nusing B;\n\n// indentforge-ignore\nclass C { int x; }\n",
+        ),
+        (
+            "using System /* a = b */;\nusing @Zeta;\nusing A1;\nusing A_b;\nusing App;\nusing app;\n",
+            "using System /* a = b */;\nusing A_b;\nusing A1;\nusing app;\nusing App;\nusing @Zeta;\n",
+        ),
+        (
+            "using\n/// b\nstatic B;\nusing A;\n",
+            "using A;\nusing\n/// b\nstatic B;\n",
+        ),
+        (
+            "using @static;\nusing B;\nusing static A;\n",
+            "using B;\nusing @static;\nusing static A;\n",
+        ),
+        (
+            "// indentforge-ignore\nFoo( 1 );\n\nnamespace A;\n\nusing C;\nusing B;\n",
+            "// indentforge-ignore\nFoo( 1 );\n\nnamespace A;\n\nusing B;\nusing C;\n",
+        ),
+        (
+            "extern alias System;\nextern alias A;\n",
+            "extern alias A;\nextern alias System;\n",
+        ),
+    ] {
+        assert_eq!(sorted("", code), expected);
+    }
+    assert_eq!(
+        sorted(
+            "csharp_space_before_dot=true\ndotnet_separate_import_directive_groups=true\n",
+            "using System.Linq;\nusing App;\nusing System;\n"
+        ),
+        "using System;\nusing System .Linq;\n\nusing App;\n"
+    );
+    assert_eq!(
+        sorted(
+            "dotnet_separate_import_directive_groups=true\n",
+            "using B;\nusing A.B;\nglobal using A;\n"
+        ),
+        "global using A;\nusing A.B;\n\nusing B;\n"
+    );
+
+    // These stay where they are.
+    for code in [
+        "using B;\n/* a */ /* b */\n\nusing A;\n",
+        "using Z;\n#if DEBUG\nusing X;\n#endif\nusing A;\n\nclass C\n{\n    #if OTHER\n    {\n#endif\n}\n",
+        "// indentforge-ignore\nnamespace A\n{\n    using C;\n    using B;\n}\n",
+        "// indentforge-ignore-start\nusing D;\n#pragma warning disable\nusing C;\nusing B;\n// indentforge-ignore-end\n",
+        "using B;\n#if DEBUG\nusing A;\n#endif\nusing A2;\n",
+        "using B;\n\n// Heading\n\nusing A;\n",
+        "using B;\n// indentforge-ignore\nusing A;\n",
+        "using B;\n\nusing var file = Open();\nusing A a = new();\n",
+    ] {
+        assert_eq!(sorted("", code), code);
+    }
+    fs::remove_file(dir.path().join(".editorconfig")).unwrap();
+    assert_eq!(
+        format(&file, "using B;\nusing A;\n", None).unwrap(),
+        "using B;\nusing A;\n"
+    );
+}
+
+#[test]
 fn large_project_regressions() {
     let declarations = stable("App.cs", "class App{enum Mode{A};class Inner{};};");
     assert_eq!(declarations.matches("};").count(), 3);

@@ -5,6 +5,7 @@ mod embedded;
 mod inline_ignore;
 mod razor;
 mod template;
+mod usings;
 mod web;
 mod xml;
 mod yaml;
@@ -96,6 +97,9 @@ pub struct Options {
     pub single_quotes: bool,
     pub wrap_attributes: bool,
     pub sort_named_imports_exports: bool,
+    pub sort_usings: bool,
+    pub system_usings_first: bool,
+    pub separate_usings: bool,
 }
 impl Options {
     fn indent_width(&self) -> usize {
@@ -149,6 +153,9 @@ impl Default for Options {
             single_quotes: false,
             wrap_attributes: true,
             sort_named_imports_exports: false,
+            sort_usings: false,
+            system_usings_first: true,
+            separate_usings: false,
         }
     }
 }
