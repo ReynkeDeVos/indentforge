@@ -14,13 +14,16 @@ while read -r name url revision; do
   cd "$work/$name"
   git fetch -q --depth 1 "$url" "$revision"
   git -c core.autocrlf=false -c advice.detachedHead=false checkout -q FETCH_HEAD
-  "$bin" format --no-cache . >/dev/null 2>"$work/errors" || true
+  status=0
+  "$bin" format --no-cache . >/dev/null 2>"$work/errors" || status=$?
   grep -oP '^indentforge: \./\K[^:]+' "$work/errors" | sort -u >"$work/rejected" || true
   sed -n "s|^! $name/||p" "$here/projects.txt" | sort >"$work/expected"
-  "$bin" check --no-cache . >"$work/second" 2>/dev/null || true
+  "$bin" check --no-cache . >"$work/second" 2>"$work/second-errors" || status=$((status > $? ? status : $?))
   echo "$name: $("$bin" list-files . | wc -l) files, $(wc -l <"$work/rejected") rejected"
   # `<` was accepted for the first time, `>` is new trouble.
-  if ! diff "$work/expected" "$work/rejected" || [[ -s $work/second ]]; then
+  if ! diff "$work/expected" "$work/rejected" || ! diff "$work/errors" "$work/second-errors" ||
+    [[ -s $work/second || $status -gt 2 ]]; then
+    echo "$name: exit status $status"
     cat "$work/errors" "$work/second"
     failed=1
   fi

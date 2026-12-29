@@ -700,6 +700,7 @@ impl<'a> Layout<'a> {
                 .rfind(|t| !t.comment())
                 .is_some_and(Token::operator);
             let commented = index > 0 && self.tokens[index - 1].text.starts_with("//");
+            let after_comment = index > start && self.tokens[index - 1].comment();
             let t = &mut self.tokens[index];
             if (k == "("
                 && !matches!(
@@ -734,7 +735,7 @@ impl<'a> Layout<'a> {
                 }
                 let t = &mut self.tokens[index];
                 if matches!(k, ")" | "]" | "}") {
-                    if !matches!(previous, "(" | "[" | "{") {
+                    if after_comment || !matches!(previous, "(" | "[" | "{") {
                         self.groups[id].end = index;
                         t.wrap = Some(id);
                     }
@@ -1757,6 +1758,7 @@ mod tests {
             "var a = new X\n{\n    A = 7200, // 2 hours\n    // own\n    B = 1, /* b */\n    C = 3 // c\n};",
             "switch (x)\n{\n    case 1: // one\n        break;\n    default: /* rest */\n        break;\n}",
             "F( // why\n    1, // first\n    2\n);",
+            "var a = new X\n{ // none\n};",
             "F(1, /* name */ 2);",
             "enum E\n{\n    A, // a\n    B, // b\n}",
             "var y = z switch\n{\n    1 => 2, // one\n    _ => 3, // else\n};",
