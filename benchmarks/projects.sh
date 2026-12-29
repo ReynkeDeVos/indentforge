@@ -22,7 +22,7 @@ while read -r name url revision; do
   echo "$name: $("$bin" list-files . | wc -l) files, $(wc -l <"$work/rejected") rejected"
   # `<` was accepted for the first time, `>` is new trouble.
   if ! diff "$work/expected" "$work/rejected" || ! diff "$work/errors" "$work/second-errors" ||
-    [[ -s $work/second || $status -gt 2 ]]; then
+    [[ -s $work/second || $status -gt 2 || $status -ne 0 && ! -s $work/expected ]]; then
     echo "$name: exit status $status"
     cat "$work/errors" "$work/second"
     failed=1

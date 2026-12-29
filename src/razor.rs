@@ -32,32 +32,44 @@ pub(crate) fn format_at(src: &str, opts: &Options, place: Place) -> Result<Strin
 }
 
 pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<String, String> {
-    match render(src, opts, place, false) {
-        Ok(s) => Ok(s),
-        Err(original) => {
+    render(src, opts, place, Mask::Comments).or_else(|original| {
+        let recover = |mask| {
             let keep = Place {
                 keep: true,
                 ..place
             };
-            let output = render(src, opts, keep, true)?;
+            let output = render(src, opts, keep, mask)?;
             if !crate::same_text(src, &output) {
-                return Err(original);
+                return Err(original.clone());
             }
             if place.keep || !has_embedded(src) {
                 return Ok(output);
             }
             // The scripts are checked on their own.
-            render(src, opts, place, true)
-        }
-    }
+            render(src, opts, place, mask)
+        };
+        recover(Mask::Some).or_else(|_| recover(Mask::All))
+    })
+}
+
+/// How much of a page is hidden from the grammar.
+#[derive(Clone, Copy, PartialEq)]
+enum Mask {
+    /// Comments before `else`.
+    Comments,
+    /// Syntax that the grammar does not know.
+    Some,
+    /// Also text that can have another meaning elsewhere. Only for pages that fail without it.
+    All,
 }
 
 // For syntax the mixed grammar cannot represent, parse a byte-aligned view.
 // All printing still slices the original source, including protected comments.
-fn view(src: &str) -> Vec<u8> {
+fn view(src: &str, all: bool) -> Vec<u8> {
     let mut bytes = comments_before_else(src.as_bytes()).unwrap_or_else(|| src.into());
     // The first text of a file starts with a letter in the grammar.
-    if let Some(first) = bytes.iter().position(|b| !b.is_ascii_whitespace())
+    if all
+        && let Some(first) = bytes.iter().position(|b| !b.is_ascii_whitespace())
         && matches!(bytes[first], b'{' | b'"' | b'[' | b'(' | b'.' | b'#' | b'*')
     {
         bytes[first] = b'x';
@@ -125,18 +137,35 @@ fn view(src: &str) -> Vec<u8> {
             i += 3;
             continue;
         }
-        if let Some(name) = ["script", "style", "!script", "!style"]
-            .iter()
-            .find(|name| rest[1..].starts_with(name.as_bytes()))
-            && rest[0] == b'<'
-            && let Some(len) = find(rest, b"</")
-            && rest[len + 2..].starts_with(name.as_bytes())
-            && rest.get(len + 2 + name.len()) == Some(&b'>')
+        if (rest.starts_with(b"<script") || rest.starts_with(b"<style"))
+            && let Some(len) = rest.windows(2).position(|w| w == b"</")
         {
-            let end = i + len + name.len() + 3;
-            protect(&mut bytes[i..end]);
-            i = end;
-            continue;
+            let tag = if rest.starts_with(b"<script") {
+                b"</script>".as_slice()
+            } else {
+                b"</style>".as_slice()
+            };
+            if rest[len..].starts_with(tag) {
+                i += len + tag.len();
+                protect(&mut bytes[i - len - tag.len()..i]);
+                continue;
+            }
+        }
+        if all
+            && (rest.starts_with(b"<!script") || rest.starts_with(b"<!style"))
+            && budget.get() > 0
+        {
+            let end = if rest.starts_with(b"<!script") {
+                b"</!script>".as_slice()
+            } else {
+                b"</!style>".as_slice()
+            };
+            let end = find(rest, end).map(|len| i + len + end.len());
+            if let Some(end) = spend(i, end) {
+                protect(&mut bytes[i..end]);
+                i = end;
+                continue;
+            }
         }
         if (rest.starts_with(b"<!DOCTYPE ") || rest.starts_with(b"<!doctype "))
             && let Some(len) = rest.iter().position(|&b| b == b'>')
@@ -147,6 +176,7 @@ fn view(src: &str) -> Vec<u8> {
         }
         if rest.starts_with(b"<") {
             let from = i + 1 + usize::from(rest.starts_with(b"</"));
+            let name = i + 1 + usize::from(rest.starts_with(b"<!"));
             let count = bytes[from..]
                 .iter()
                 .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'_' || b >= 128)
@@ -157,8 +187,13 @@ fn view(src: &str) -> Vec<u8> {
                 }
             }
             // Statements between or inside the attributes stay as they are. `i<count` is no tag.
-            let mut at = from + count;
-            if count > 0
+            let mut at = name
+                + bytes[name..]
+                    .iter()
+                    .take_while(|&&b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b) || b >= 128)
+                    .count();
+            if all
+                && at > name
                 && i >= tag.end
                 && !(i > 0
                     && (bytes[i - 1].is_ascii_alphanumeric() || b"_)]!".contains(&bytes[i - 1])))
@@ -234,7 +269,8 @@ fn view(src: &str) -> Vec<u8> {
             }
         }
         // `<!p>` turns tag helpers off for one element.
-        if (rest.starts_with(b"<!") || rest.starts_with(b"</!"))
+        if all
+            && (rest.starts_with(b"<!") || rest.starts_with(b"</!"))
             && let name = rest.iter().position(|&b| b == b'!').unwrap_or(0)
             && rest.get(name + 1).is_some_and(u8::is_ascii_lowercase)
         {
@@ -242,13 +278,14 @@ fn view(src: &str) -> Vec<u8> {
             i += name;
             continue;
         }
-        if rest.starts_with("\u{feff}".as_bytes()) {
+        if all && rest.starts_with("\u{feff}".as_bytes()) {
             bytes[i..i + 3].fill(b'x');
             i += 3;
             continue;
         }
         // `switch` is C# here, but the grammar takes markup only in the cases of an `@switch`.
-        if rest.starts_with(b"switch")
+        if all
+            && rest.starts_with(b"switch")
             && i > 0
             && bytes[i - 1].is_ascii_whitespace()
             && let Some(open) = condition(rest)
@@ -266,7 +303,8 @@ fn view(src: &str) -> Vec<u8> {
         }
         // C# in the header of a statement may repeat the `@`: `@if (@Model.Open)`. Text can
         // contain `for (` too.
-        if (rest[0] == b'@' || i > 0 && bytes[i - 1].is_ascii_whitespace())
+        if all
+            && (rest[0] == b'@' || i > 0 && bytes[i - 1].is_ascii_whitespace())
             && let Some(open) = condition(rest)
             && let Some(end) = balanced(&bytes, i + open, b')')
             && (rest[0] == b'@' || bytes[end..].trim_ascii_start().starts_with(b"{"))
@@ -279,7 +317,8 @@ fn view(src: &str) -> Vec<u8> {
             i += open;
             continue;
         }
-        if (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+        if all
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
             && let Some(len) = implicit(rest, balanced)
         {
             let unquoted = i > 1
@@ -389,7 +428,7 @@ fn view(src: &str) -> Vec<u8> {
         }
         if rest.starts_with(b"@@") {
             bytes[i..i + 2].fill(b'x');
-        } else if rest.starts_with(b"@") && (verbatim(&bytes, i) || hole(&bytes, i)) {
+        } else if rest.starts_with(b"@") && (verbatim(&bytes, i) || all && hole(&bytes, i)) {
             bytes[i] = b'_';
         }
         i += 1;
@@ -425,7 +464,11 @@ fn quoted(tag: &[u8]) -> bool {
 fn comments_before_else(src: &[u8]) -> Option<Vec<u8>> {
     let mut out = None;
     let mut pos = 0;
+    let mut string = false;
     while let Some(start) = find(&src[pos..], b"@*").map(|i| pos + i) {
+        for &c in &src[pos..start] {
+            string = c != b'\n' && (string != (c == b'"'));
+        }
         let mut rest = &src[start..];
         if find(&rest[2..], b"*@").is_none() {
             break;
@@ -436,7 +479,8 @@ fn comments_before_else(src: &[u8]) -> Option<Vec<u8>> {
             rest = rest[len + 4..].trim_ascii_start();
         }
         pos = (src.len() - rest.len()).max(start + 2);
-        if src[..start].trim_ascii_end().ends_with(b"}")
+        if !string
+            && src[..start].trim_ascii_end().ends_with(b"}")
             && let Some(rest) = rest.strip_prefix(b"else")
             && let next = rest.trim_ascii_start()
             && (next.starts_with(b"{")
@@ -602,14 +646,15 @@ pub(crate) fn balanced(bytes: &[u8], start: usize, close: u8) -> Option<usize> {
     None
 }
 
-fn render(src: &str, opts: &Options, place: Place, recover: bool) -> Result<String, String> {
+fn render(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String, String> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_razor_modern::LANGUAGE.into())
         .map_err(|e| e.to_string())?;
+    let recover = mask != Mask::Comments;
     let mask = |src: &str| {
         if recover {
-            Some(view(src))
+            Some(view(src, mask == Mask::All))
         } else {
             comments_before_else(src.as_bytes())
         }
@@ -1740,6 +1785,19 @@ mod tests {
                 "<!pre>  <b>a</b>  </!pre>\n<!script>\nvar s = \"<p><b>a</b></p>\";\n</!script>",
                 "<!pre>  <b>a</b>  </!pre>\n<!script>\nvar s = \"<p><b>a</b></p>\";\n</!script>\n",
             ),
+            (
+                "<!script>\nvar s = \"</div>\";\n</!script>\n<!input  a=\"b\" @if (c) { <text>d</text> }/>",
+                "<!script>\nvar s = \"</div>\";\n</!script>\n<!input a=\"b\" @if (c) { <text>d</text> } />\n",
+            ),
+            (
+                "<my-input  a=\"b\" @if (c) { <text>d</text> }/>",
+                "<my-input a=\"b\" @if (c) { <text>d</text> } />\n",
+            ),
+            // Not a comment.
+            (
+                "@if (x)\n{\n    var a = \"} @* \";\n    <p>x</p>\n    var b = \" *@ else { \";\n}",
+                "@if (x)\n{\n    var a = \"} @* \";\n    <p>x</p>\n    var b = \" *@ else { \";\n}\n",
+            ),
             // `else_x` is not an `else`.
             (
                 "@{\n    {\n    }\n    @* c *@\n    else_x();\n}",
@@ -1790,6 +1848,10 @@ mod tests {
                 Options::default(),
             );
         }
+        // This one needs only the first masks. The others would read the string as a tag.
+        let input = "<table><tbody><tr></tr></table>\n@if (x)\n{\nvar s = \"<div \";\n@if (y)\n{\n<p>x</p>\n}\nvar t = \">\";\n}";
+        let output = format(input, &Options::default()).unwrap();
+        assert!(output.contains("\n    @if (y)\n    {\n        <p>x</p>\n    }\n"));
         // The other way around, `i<n` does not start a tag.
         let tight = Options {
             space_around_binary: false,
@@ -1798,7 +1860,7 @@ mod tests {
         let input = "<p a=@F(b)>x</p>\n@for (var i=0;i<n;i++)\n{\n    @if (i>0)\n    {\n        <b>x</b>\n    }\n}";
         check(input, &input.replace("i=0;i<n;", "i = 0; i<n; "), tight);
         // Every search for an end stops at some point.
-        for part in [" switch(x){", "<a ", "@a(", "<a @if("] {
+        for part in [" switch(x){", "<a ", "@a(", "<a @if(", "<!script>"] {
             let input = format!("<p>@a[@b]</p>\n{}", part.repeat(20_000));
             let start = std::time::Instant::now();
             let _ = format(&input, &Options::default());

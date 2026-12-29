@@ -120,7 +120,7 @@ fn format_attribute(value: &str, language: Language, opts: &Options) -> Option<V
         masked = masked.replace(&piece.name, &format!("\n{}\n", piece.name));
     }
     // Line breaks mean nothing here, but an expression on its own line reads like a statement.
-    if language == Language::Css && value.contains('\n') {
+    if language == Language::Css && value.contains('\n') && value.contains("@(") {
         return format_attribute(
             &value.replace("\r\n", " ").replace('\n', " "),
             language,
