@@ -27,3 +27,11 @@ jobs:
       - run: cargo test --locked
       - run: node --test extension.test.js
         working-directory: editors/vscode
+  # Ten real projects: nothing new is rejected and a second pass changes nothing.
+  projects:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - run: benchmarks/projects.sh target/release/indentforge
