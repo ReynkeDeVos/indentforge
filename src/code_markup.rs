@@ -7,6 +7,7 @@ use crate::razor::{self, Place};
 use std::ops::Range;
 
 const NAME: &str = "__t";
+const BLOCKS: [&str; 5] = ["if", "for", "foreach", "while", "switch"];
 
 struct Piece {
     range: Range<usize>,
@@ -129,12 +130,24 @@ pub fn opening(src: &str, at: usize) -> Option<usize> {
     Finder::new(src).opening(at).map(|(end, _)| end)
 }
 
+/// Like `opening`, but None if the text up to the `>` cannot be attributes, as in `a <b && c`.
+pub fn attributes(src: &str, at: usize) -> Option<usize> {
+    let finder = Finder {
+        strict: true,
+        ..Finder::new(src)
+    };
+    let next = finder.src.get(at)?;
+    (next.is_ascii_whitespace() || b"/>".contains(next)).then_some(())?;
+    finder.opening(at).map(|(end, _)| end)
+}
+
 struct Finder<'a> {
     src: &'a [u8],
     pieces: Vec<Piece>,
     level: usize,
     /// `'` starts a string as in JavaScript.
     script: bool,
+    strict: bool,
 }
 
 impl<'a> Finder<'a> {
@@ -144,6 +157,7 @@ impl<'a> Finder<'a> {
             pieces: vec![],
             level: 0,
             script: false,
+            strict: false,
         }
     }
 
@@ -203,7 +217,7 @@ impl<'a> Finder<'a> {
                 while self.src.get(end) == Some(&b'.') && !self.word(end + 1).is_empty() {
                     end += 1 + self.word(end + 1).len();
                 }
-                let block = matches!(word, "if" | "for" | "foreach" | "while" | "switch");
+                let block = BLOCKS.contains(&word);
                 if members || block {
                     end = self.space(end);
                 }
@@ -309,7 +323,7 @@ impl<'a> Finder<'a> {
             return None;
         }
         let word = self.word(pos + 1);
-        if !matches!(word, "if" | "for" | "foreach" | "while" | "switch") {
+        if !BLOCKS.contains(&word) {
             return None;
         }
         let block = |pos| {
@@ -466,11 +480,33 @@ impl<'a> Finder<'a> {
                 pos = self.pair(pos + 1, b'(', b')')?;
                 continue;
             }
+            // `<input @if (x) { <text>checked</text> } />`
+            if self.at(pos, "@@") {
+                pos += 2;
+                continue;
+            }
+            if c == b'@'
+                && !self.src[pos - 1].is_ascii_alphanumeric()
+                && BLOCKS.contains(&self.word(pos + 1))
+            {
+                let head = self.space(pos + 1 + self.word(pos + 1).len());
+                if self.src.get(head) == Some(&b'(') {
+                    let end = self.pair(head, b'(', b')')?;
+                    let block = self.src.get(self.space(end)) == Some(&b'{');
+                    pos = if block { self.statement(pos)? } else { end };
+                    continue;
+                }
+            }
             if quote == Some(c) {
                 quote = None;
             } else if quote.is_none() {
                 match c {
                     b'"' | b'\'' => quote = Some(c),
+                    b'(' if self.strict => {
+                        pos = self.pair(pos, b'(', b')')?;
+                        continue;
+                    }
+                    b'<' | b'{' | b'}' | b')' | b';' if self.strict => return None,
                     b'>' => return Some((pos + 1, self.src[pos - 1] == b'/')),
                     _ => {}
                 }

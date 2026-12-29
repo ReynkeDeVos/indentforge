@@ -337,6 +337,6 @@ These timings use fresh processes on the same sources. In the first group, CShar
 
 Since 0.3.0, Indentforge uses its cache by default too. [How it works](REFERENCE.md#cache) · [How we measured](benchmarks/README.md#how-much-does-a-cache-help).
 
-**Coverage** · We ran 0.1.5 twice on 29,215 files from MudBlazor, Orchard Core and ASP.NET Core. Only [two intentionally broken test files](benchmarks/remaining.md) raised errors. The second pass produced no further edits. [Test results and benchmark method](benchmarks/README.md).
+**Coverage** · We ran 0.1.5 twice on 29,215 files from MudBlazor, Orchard Core and ASP.NET Core. Only [two intentionally broken test files](benchmarks/remaining.md) raised errors. The second pass produced no further edits. Every change now also runs on [ten projects](benchmarks/projects.txt) with about 70,000 files. [Test results and benchmark method](benchmarks/README.md).
 
 [All commands](REFERENCE.md#cli) · [Formatting defaults](REFERENCE.md#formatting) · [Known limits](REFERENCE.md#limits) · [Layout changes between versions](REFERENCE.md#versions-and-layout-changes) · [Development](REFERENCE.md#development) · [Security](SECURITY.md) · [MIT License](LICENSE)

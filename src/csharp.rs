@@ -660,6 +660,14 @@ impl<'a> Layout<'a> {
             if self.tokens.len() == index {
                 continue;
             }
+            // `a, // why` explains `a`, so it stays there. The next item breaks as if it were absent.
+            if k == "comment"
+                && index > start
+                && matches!(previous, "," | ":" | "(" | "[" | "{" | ";")
+                && self.ends_line(child)
+            {
+                continue;
+            }
             if k == "{" && expanded {
                 inside = kind != "switch_body" || self.opts.indent_switch_labels
             }
@@ -692,6 +700,7 @@ impl<'a> Layout<'a> {
                 .rfind(|t| !t.comment())
                 .is_some_and(Token::operator);
             let commented = index > 0 && self.tokens[index - 1].text.starts_with("//");
+            let after_comment = index > start && self.tokens[index - 1].comment();
             let t = &mut self.tokens[index];
             if (k == "("
                 && !matches!(
@@ -726,7 +735,7 @@ impl<'a> Layout<'a> {
                 }
                 let t = &mut self.tokens[index];
                 if matches!(k, ")" | "]" | "}") {
-                    if !matches!(previous, "(" | "[" | "{") {
+                    if after_comment || !matches!(previous, "(" | "[" | "{") {
                         self.groups[id].end = index;
                         t.wrap = Some(id);
                     }
@@ -818,6 +827,13 @@ impl<'a> Layout<'a> {
             self.groups[id].end = self.tokens.len();
         }
         Ok(())
+    }
+
+    /// Whether the comment is behind other code and the last thing on its line.
+    fn ends_line(&self, comment: Node) -> bool {
+        let before = self.src[..comment.start_byte()].trim_end_matches([' ', '\t']);
+        let after = self.src[comment.end_byte()..].trim_start_matches([' ', '\t', '\r']);
+        !before.ends_with('\n') && (after.is_empty() || after.starts_with('\n'))
     }
 
     fn label_depth(&self, depth: usize) -> usize {
@@ -1486,7 +1502,7 @@ mod tests {
             ),
             (
                 "Run((int a, // first\nint b)=>{F(a,b);});",
-                "Run(\n    (\n        int a,\n        // first\n        int b\n    ) =>\n    {\n        F(a, b);\n    }\n);",
+                "Run(\n    (\n        int a, // first\n        int b\n    ) =>\n    {\n        F(a, b);\n    }\n);",
             ),
             (
                 "return first.Property.Second.Property.Third;",
@@ -1733,6 +1749,22 @@ mod tests {
             stable("return a &&\n#if X\nb;\n#else\nc;\n#endif", &o),
             "return a &&\n#if X\nb;\n#else\nc;\n#endif"
         );
+    }
+
+    #[test]
+    fn comments_stay_behind_their_item() {
+        let o = Options::default();
+        for src in [
+            "var a = new X\n{\n    A = 7200, // 2 hours\n    // own\n    B = 1, /* b */\n    C = 3 // c\n};",
+            "switch (x)\n{\n    case 1: // one\n        break;\n    default: /* rest */\n        break;\n}",
+            "F( // why\n    1, // first\n    2\n);",
+            "var a = new X\n{ // none\n};",
+            "F(1, /* name */ 2);",
+            "enum E\n{\n    A, // a\n    B, // b\n}",
+            "var y = z switch\n{\n    1 => 2, // one\n    _ => 3, // else\n};",
+        ] {
+            assert_eq!(stable(src, &o), src);
+        }
     }
 
     #[test]

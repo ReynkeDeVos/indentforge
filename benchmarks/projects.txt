@@ -1,0 +1,55 @@
+# Projects for projects.sh: name, repository, revision. Lines with ! are files it must reject.
+# All of them are invalid or templates, except test-database.yml, DatePickerDoubleClickToDate.razor
+# and FluentDialogProvider.razor.
+
+MudBlazor https://github.com/MudBlazor/MudBlazor 2d05047c0bee7d34b1407c7768958daf6208ed7a
+
+OrchardCore https://github.com/OrchardCMS/OrchardCore 9fe43a21021fbfe2b177ecac6fc079ad23335894
+! OrchardCore/test/OrchardCore.Tests.Modules/Errors.OrchardCoreModules.TwoPlus/Root.cs
+
+aspnetcore https://github.com/dotnet/aspnetcore 62f6ef6d113884f6d3362c15f1270e97d99f4667
+! aspnetcore/src/Mvc/test/WebSites/ErrorPageMiddlewareWebSite/Views/ErrorPageMiddleware/ParserError.cshtml
+
+eShop https://github.com/dotnet/eShop f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
+
+fluentui-blazor https://github.com/microsoft/fluentui-blazor feb48a6c4bbeadf5365c28754bcb4dd584f2b3b6
+! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/DebugPages/WidthParameterPage.razor
+! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/Documentation/Components/Charts/FunnelChart/Examples/FunnelChartDefaultRTL.razor
+! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/Documentation/Components/DateTime/DatePicker/Examples/DatePickerDoubleClickToDate.razor
+! fluentui-blazor/src/Core/Components/Dialog/FluentDialogProvider.razor
+! fluentui-blazor/src/Core/Components/Field/FluentField.razor.css
+! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.ApiService/Program.cs
+! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.Tests/WebTests.cs
+! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.Web/Program.cs
+
+jellyfin https://github.com/jellyfin/jellyfin 8d9b2e8f7a75476ef4a9830960d8a38991f7144a
+! jellyfin/Jellyfin.Server/ServerSetupApp/index.mstemplate.html
+! jellyfin/tests/Jellyfin.Server.Implementations.Tests/Test Data/HttpServer/Partial.json
+! jellyfin/tests/Jellyfin.Server.Implementations.Tests/Test Data/HttpServer/ValidPartial.json
+
+nopCommerce https://github.com/nopSolutions/nopCommerce ed8c087e9887c0f7854b976b412ce2c61dbc983c
+! nopCommerce/src/Presentation/Nop.Web/Areas/Admin/Views/Blog/BlogComments.cshtml
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/cs.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/de.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/en.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/es.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/fr.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/ja.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/ko.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/pl.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/ru.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/sk.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/tr.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/zh_CN.html.js
+! nopCommerce/src/Presentation/Nop.Web/wwwroot/lib_npm/elfinder/js/i18n/help/zh_TW.html.js
+
+radzen-blazor https://github.com/radzenhq/radzen-blazor c19c727ab639dc5169159e3f154f10497bbb4f0a
+
+server https://github.com/bitwarden/server 04efe28be40e46568e510ce97946f88107401136
+! server/.github/workflows/test-database.yml
+
+Umbraco-CMS https://github.com/umbraco/Umbraco-CMS 99c1679db1f17862844ce349d486e0b801bae0e2
+! Umbraco-CMS/templates/UmbracoProject/Properties/launchSettings.json
+! Umbraco-CMS/tests/Umbraco.Tests.AcceptanceTest/fixtures/stylesheet/StylesheetBlockGrid.css
+! Umbraco-CMS/tests/Umbraco.Tests.Integration/TestData/TestLogs/UmbracoTraceLog.INTEGRATIONTEST.20230707.json
+! Umbraco-CMS/tests/Umbraco.Tests.UnitTests/TestHelpers/Assets/UmbracoTraceLog.UNITTEST.20181112.json
