@@ -650,9 +650,18 @@ fn yaml_preserves_workflows_and_compose_values() {
         "run: |\n  echo hi",
         "run: |+\n  echo hi\n\n\n",
         "run: >-\n  dotnet\n  test\n",
+        "run: |\n  a\n     \n\n  b\n   \nc: 1\n",
+        "run: >\n  a\n     \n  b\n",
     ] {
         assert_eq!(stable("ci.yaml", script), script);
     }
+    assert_eq!(
+        stable(
+            "ci.yml",
+            "a:\n    - |\n        b\n          \n     \n        c\n"
+        ),
+        "a:\n  - |\n    b\n      \n\n    c\n"
+    );
     assert_eq!(
         stable("both.yml", "---\nx:   yes\n---\nx:   'no'"),
         "---\nx: yes\n---\nx: \"no\"\n"

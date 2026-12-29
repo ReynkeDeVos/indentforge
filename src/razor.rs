@@ -50,8 +50,8 @@ pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<St
             // The scripts are checked on their own.
             render(src, opts, place, mask)
         };
-        recover(Mask::Some).or_else(|_| {
-            let output = recover(Mask::All)?;
+        let twice = |mask| {
+            let output = recover(mask)?;
             // These masks are guesses. A wrong one often shows up in a second pass.
             let second = Place {
                 second: true,
@@ -61,7 +61,16 @@ pub(crate) fn format_plain(src: &str, opts: &Options, place: Place) -> Result<St
                 return Err(original.clone());
             }
             Ok(output)
-        })
+        };
+        recover(Mask::Some)
+            .or_else(|_| twice(Mask::All))
+            .or_else(|error| {
+                if src.contains('\u{feff}') || !before_else(src).is_empty() {
+                    twice(Mask::More)
+                } else {
+                    Err(error)
+                }
+            })
     })
 }
 
@@ -73,12 +82,23 @@ enum Mask {
     Some,
     /// Also text that can have another meaning elsewhere. Only for pages that fail without it.
     All,
+    /// Also comments before `else` and byte order marks in the middle.
+    More,
 }
 
 // For syntax the mixed grammar cannot represent, parse a byte-aligned view.
 // All printing still slices the original source, including protected comments.
-fn view(src: &str, all: bool) -> Vec<u8> {
+fn view(src: &str, mask: Mask) -> Vec<u8> {
+    let all = matches!(mask, Mask::All | Mask::More);
     let mut bytes = src.as_bytes().to_vec();
+    if mask == Mask::More {
+        for comments in before_else(src) {
+            bytes[comments].fill(b' ');
+        }
+        for (at, mark) in src.match_indices('\u{feff}') {
+            bytes[at..at + mark.len()].fill(b'x');
+        }
+    }
     // The first text of a file starts with a letter in the grammar.
     if all
         && let Some(first) = bytes.iter().position(|b| !b.is_ascii_whitespace())
@@ -454,6 +474,47 @@ fn view(src: &str, all: bool) -> Vec<u8> {
     bytes
 }
 
+/// The comments between `}` and `else`, up to the `else`. The grammar ends an `@if` there, Razor does
+/// not. This can also find text in a string, so the tree has to confirm it.
+fn before_else(src: &str) -> Vec<Range<usize>> {
+    let mut found = vec![];
+    let mut pos = 0;
+    while let Some(next) = src[pos..].find("@*") {
+        let start = pos + next;
+        let mut rest = &src[start..];
+        while rest.starts_with("@*")
+            && let Some(len) = rest[2..].find("*@")
+        {
+            rest = rest[len + 4..].trim_ascii_start();
+        }
+        let end = src.len() - rest.len();
+        if end == start {
+            break;
+        }
+        if src[..start].trim_ascii_end().ends_with('}')
+            && rest
+                .strip_prefix("else")
+                .is_some_and(|rest| rest.starts_with(|c: char| c == '{' || c.is_ascii_whitespace()))
+        {
+            found.push(start..end);
+        }
+        pos = end;
+    }
+    found
+}
+
+/// Whether the braces and the `else` around these comments are what they look like.
+fn confirmed(root: Node, src: &str) -> bool {
+    let token = |at: usize, text: &str| {
+        root.descendant_for_byte_range(at, at + text.len())
+            .is_some_and(|n| n.kind() == text)
+    };
+    before_else(src).into_iter().all(|comments| {
+        let brace = src[..comments.start].trim_ascii_end().len() - 1;
+        token(brace, "}") && token(comments.end, "else")
+    })
+}
+
 /// Whether the `@` here belongs to a C# name such as `@class`.
 fn verbatim(bytes: &[u8], i: usize) -> bool {
     ["@class", "@readonly", "@operator", "@object"]
@@ -684,8 +745,9 @@ fn render(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String,
         .set_language(&tree_sitter_razor_modern::LANGUAGE.into())
         .map_err(|e| e.to_string())?;
     let recover = mask != Mask::None;
-    let all = mask == Mask::All;
-    let mask = |src: &str| recover.then(|| view(src, all));
+    let all = matches!(mask, Mask::All | Mask::More);
+    let more = mask == Mask::More;
+    let mask = |src: &str| recover.then(|| view(src, mask));
     let masked = mask(src);
     let tree = parser
         .parse(masked.as_deref().unwrap_or(src.as_bytes()), None)
@@ -711,6 +773,9 @@ fn render(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String,
     }
     if root.has_error() {
         check_errors(root, src)?;
+    }
+    if more && !confirmed(root, src) {
+        return Err("Unsupported comment before `else`".into());
     }
     let output = f.content(0..src.len(), &nodes, place.depth, true, "")?;
     if unclear.get() {
@@ -1256,10 +1321,13 @@ impl<'a> Formatter<'a> {
         let mut word = String::new();
         let mut quote = None;
         let mut pos = range.start;
-        if self.all && !valid(&self.src[range.clone()]) {
+        let whole = &self.src[range.clone()];
+        if self.all && !valid(whole) {
             self.unclear.set(true);
-            return vec![self.src[range].to_owned()];
+            return vec![whole.to_owned()];
         }
+        // An `@` that is not a node of its own. Its code can have any quotes.
+        let mut code = false;
         let mut atoms = nodes
             .iter()
             .filter(|n| n.kind().starts_with("razor_"))
@@ -1318,16 +1386,23 @@ impl<'a> Formatter<'a> {
             }
             let ch = self.src[pos..].chars().next().unwrap();
             pos += ch.len_utf8();
+            code |= ch == '@';
             if quote == Some(ch) {
                 quote = None;
             } else if quote.is_none() {
                 if ch == '"' || ch == '\'' {
+                    // After anything but a `=` it does not start a value, as in `a="b"" c="d"`.
+                    // Where the next value starts is a guess then, so the tag stays as it is.
+                    if !word.ends_with('=') && !code {
+                        return vec![whole.trim_ascii_end().to_owned()];
+                    }
                     quote = Some(ch);
                 } else if ch.is_ascii_whitespace() {
                     let rest = self.src[pos..range.end].trim_ascii_start();
                     pos = range.end - rest.len();
                     if !word.is_empty() && !word.ends_with('=') && !rest.starts_with('=') {
                         chunks.push(std::mem::take(&mut word));
+                        code = false;
                     }
                     continue;
                 }
@@ -1947,6 +2022,39 @@ mod tests {
         ] {
             check(input, expected, Options::default());
         }
+        // Comments before the `else` of a plain `if`, and byte order marks in the middle.
+        for (input, expected) in [
+            (
+                "@foreach (var a in b)\n{\nif (a)\n{\n<p>x</p>\n}\n\n@* c *@\n@* d } *@\nelse if (e)\n{\n<p>y</p>\n}\n@* f *@\nelse{<p>z</p>}\n}",
+                "@foreach (var a in b)\n{\n    if (a)\n    {\n        <p>x</p>\n    }\n    @* c *@\n    @* d } *@\n    else if (e)\n    {\n        <p>y</p>\n    }\n    @* f *@\n    else\n    {\n        <p>z</p>\n    }\n}",
+            ),
+            (
+                "\u{feff}<my-a  b=\"\u{feff}c  d\">x</my-a>\n\u{feff}<p>y  \u{feff}</p>",
+                "\u{feff}<my-a b=\"\u{feff}c  d\">x</my-a>\n\u{feff}<p>y  \u{feff}</p>",
+            ),
+        ] {
+            check(input, expected, Options::default());
+        }
+        // Here the comment is part of a string.
+        let input = "@foreach (var a in b)\n{\nif (a)\n{\n<p>x</p>\n}\n@* c *@\nelse\n{\nvar s = @\"} @* \";\nvar t = \" *@ else { \";\n}\n}";
+        assert!(format(input, &Options::default()).is_err());
+        // A quote that does not start a value. Where the next one starts is a guess.
+        for tag in [
+            "<p   a=\"b\"//\"\n c=\"d  e\"\n f>x</p>",
+            "<p  a='b'' c='d  e'>x</p>",
+            "<p  a=b\"c d  e\" f>x</p>",
+        ] {
+            for page in [tag.to_owned(), format!("<p>@a[@b]</p>\n{tag}")] {
+                if let Ok(output) = format(&page, &Options::default()) {
+                    assert_eq!(output.trim_end(), page);
+                }
+            }
+        }
+        check(
+            "<p   a=\"b\"//\"\n c=\"d  e\"\n f>x</p>",
+            "<p   a=\"b\"//\"\n c=\"d  e\"\n f>x</p>",
+            Options::default(),
+        );
         // This `switch` is text.
         for (start, end) in [
             ("<!p>x</!p>\n<div>", "</div>"),

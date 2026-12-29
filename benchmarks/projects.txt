@@ -1,6 +1,5 @@
 # Projects for projects.sh: name, repository, revision. Lines with ! are files it must reject.
-# All of them are invalid or templates, except test-database.yml, DatePickerDoubleClickToDate.razor
-# and FluentDialogProvider.razor.
+# All of them are invalid or templates.
 
 MudBlazor https://github.com/MudBlazor/MudBlazor 2d05047c0bee7d34b1407c7768958daf6208ed7a
 
@@ -15,8 +14,6 @@ eShop https://github.com/dotnet/eShop f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
 fluentui-blazor https://github.com/microsoft/fluentui-blazor feb48a6c4bbeadf5365c28754bcb4dd584f2b3b6
 ! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/DebugPages/WidthParameterPage.razor
 ! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/Documentation/Components/Charts/FunnelChart/Examples/FunnelChartDefaultRTL.razor
-! fluentui-blazor/examples/Demo/FluentUI.Demo.Client/Documentation/Components/DateTime/DatePicker/Examples/DatePickerDoubleClickToDate.razor
-! fluentui-blazor/src/Core/Components/Dialog/FluentDialogProvider.razor
 ! fluentui-blazor/src/Core/Components/Field/FluentField.razor.css
 ! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.ApiService/Program.cs
 ! fluentui-blazor/src/Templates/templates/aspire-starter/Aspire-StarterApplication.1.Tests/WebTests.cs
@@ -46,7 +43,6 @@ nopCommerce https://github.com/nopSolutions/nopCommerce ed8c087e9887c0f7854b976b
 radzen-blazor https://github.com/radzenhq/radzen-blazor c19c727ab639dc5169159e3f154f10497bbb4f0a
 
 server https://github.com/bitwarden/server 04efe28be40e46568e510ce97946f88107401136
-! server/.github/workflows/test-database.yml
 
 Umbraco-CMS https://github.com/umbraco/Umbraco-CMS 99c1679db1f17862844ce349d486e0b801bae0e2
 ! Umbraco-CMS/templates/UmbracoProject/Properties/launchSettings.json
