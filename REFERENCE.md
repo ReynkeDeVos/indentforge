@@ -176,14 +176,23 @@ Run one command in a project without an existing `.editorconfig`. If you already
 
 These starting points cover a subset of [Google’s C# guide](https://google.github.io/styleguide/csharpguide.html) and [Microsoft’s ASP.NET Core settings](https://github.com/dotnet/aspnetcore/blob/main/.editorconfig). Each project preset links to its source in the first line. We extend selected C# layout settings to Razor. These are project examples, with no claim of company-wide rules, naming enforcement or exact vendor output. Check your diff before adopting a preset that changes line endings.
 
-Import and export order is preserved by default. To alphabetize named JS and TS bindings inside braces, add this to `.editorconfig`.
+The order of C# `using` lines and of imports and exports is preserved by default. To sort `using` lines, add this to `.editorconfig`.
+
+```ini
+[*.cs]
+indentforge_sort_usings = true
+```
+
+The order is the same as in Visual Studio and `dotnet format`: `extern alias`, `global using`, `System`, other namespaces, `using static`, aliases. `dotnet_sort_system_directives_first = false` sorts `System` with the others, and `dotnet_separate_import_directive_groups = true` puts a blank line between groups. Without that option, blank lines between `using` lines are removed. A comment directly above a line moves with it. A comment above the first line stays at the top. Lines never move across `#if`, `#region` or a comment with a blank line below it. Razor `@using` directives keep their order.
+
+To alphabetize named JS and TS bindings inside braces, add this.
 
 ```ini
 [*.{js,mjs,cjs,ts,mts,cts}]
 indentforge_sort_named_imports_exports = true
 ```
 
-This changes `import { z, a }` to `import { a, z }` and sorts named exports the same way. Module declarations stay in place to preserve side effects. C# `using` and Razor `@using` directives retain their order.
+This changes `import { z, a }` to `import { a, z }` and sorts named exports the same way. Module declarations stay in place to preserve side effects.
 
 ## EditorConfig
 
@@ -228,7 +237,8 @@ These have no effect:
 - `csharp_preserve_single_line_statements`, `csharp_preserve_single_line_blocks`, `csharp_new_line_before_members_in_*` and `csharp_new_line_between_query_expression_clauses`. The line width decides where such code breaks.
 - `csharp_indent_block_contents` and `csharp_indent_braces`. Block contents are always indented, braces never are.
 - `ignore` for `csharp_space_around_declaration_statements` and `csharp_space_around_binary_operators`. Extra spaces are always removed.
-- `dotnet_sort_system_directives_first`, `dotnet_separate_import_directive_groups` and all code style and naming rules. Indentforge never reorders or rewrites code. Use `dotnet format style` for these.
+- `dotnet_sort_system_directives_first` and `dotnet_separate_import_directive_groups` without [`indentforge_sort_usings`](#presets-and-sorting).
+- All code style and naming rules. Indentforge never rewrites code. Use `dotnet format style` for these.
 
 A line without a value, such as `required_modifiers =`, is ignored.
 
@@ -269,6 +279,8 @@ Pin the version in your project so that every developer, editor and pipeline giv
 ```
 
 Comments that an earlier version has moved stay where they are now.
+
+**New:** `indentforge_sort_usings = true` [sorts `using` lines](#presets-and-sorting).
 
 **Razor:** these were refused and are formatted now: `@context[@column.Key]`, `@onclick=@Open(a, b)`, `@if (a && @Model.Open)`, markup inside a `switch` without `@`, `@if` inside a tag, `<!p>` and pages that start with `{`. A long call such as `@await Html.PartialAsync("Table", new Model { … })` that was written over several lines no longer ends up on one line.
 

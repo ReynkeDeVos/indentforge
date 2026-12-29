@@ -761,6 +761,97 @@ fn sort_named_bindings_without_reordering_modules() {
 }
 
 #[test]
+fn sort_usings() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("a.cs");
+    let sorted = |extra: &str, code: &str| {
+        let config = format!("root=true\n[*.cs]\nindentforge_sort_usings=true\n{extra}");
+        fs::write(dir.path().join(".editorconfig"), config).unwrap();
+        let result = format(&file, code, None).unwrap();
+        assert_eq!(format(&file, &result, None).unwrap(), result);
+        result
+    };
+    let code = "\
+// License
+
+extern alias old;
+global using Xunit;
+using Zeta;
+using static System.Math; // Pi
+using app.Models;
+
+// For the lists.
+using System.Collections.Generic;
+using Json = System.Text.Json;
+using System;
+using App;
+using global::System.Linq;
+
+namespace A
+{
+    using C;
+    using B;
+
+    class D
+    {
+    }
+}
+";
+    let expected = "\
+// License
+
+extern alias old;
+global using Xunit;
+using System;
+// For the lists.
+using System.Collections.Generic;
+using global::System.Linq;
+using App;
+using app.Models;
+using Zeta;
+using static System.Math; // Pi
+using Json = System.Text.Json;
+
+namespace A
+{
+    using B;
+    using C;
+
+    class D
+    {
+    }
+}
+";
+    assert_eq!(sorted("", code), expected);
+    let grouped = sorted("dotnet_separate_import_directive_groups=true\n", code);
+    assert!(grouped.contains("old;\n\nglobal using Xunit;\n\nusing System;\n// For"));
+    assert!(
+        grouped.contains("Linq;\n\nusing App;\n\nusing app.Models;\n\nusing Zeta;\n\nusing static")
+    );
+    let mixed = sorted("dotnet_sort_system_directives_first=false\n", code);
+    assert!(mixed.contains("using App;\nusing app.Models;\nusing System;\n"));
+    assert_eq!(
+        sorted("", "namespace A;\n\nusing C;\n\nusing B;\n"),
+        "namespace A;\n\nusing B;\nusing C;\n"
+    );
+
+    // These stay where they are.
+    for code in [
+        "using B;\n#if DEBUG\nusing A;\n#endif\nusing A2;\n",
+        "using B;\n\n// Heading\n\nusing A;\n",
+        "using B;\n// indentforge-ignore\nusing A;\n",
+        "using B;\n\nusing var file = Open();\nusing A a = new();\n",
+    ] {
+        assert_eq!(sorted("", code), code);
+    }
+    fs::remove_file(dir.path().join(".editorconfig")).unwrap();
+    assert_eq!(
+        format(&file, "using B;\nusing A;\n", None).unwrap(),
+        "using B;\nusing A;\n"
+    );
+}
+
+#[test]
 fn large_project_regressions() {
     let declarations = stable("App.cs", "class App{enum Mode{A};class Inner{};};");
     assert_eq!(declarations.matches("};").count(), 3);

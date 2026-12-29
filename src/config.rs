@@ -148,6 +148,9 @@ impl Settings {
             single_quotes: get("quote_type") == Some("single"),
             wrap_attributes: flag("indentforge_wrap_attributes", true),
             sort_named_imports_exports: flag("indentforge_sort_named_imports_exports", false),
+            sort_usings: flag("indentforge_sort_usings", false),
+            system_usings_first: flag("dotnet_sort_system_directives_first", true),
+            separate_usings: flag("dotnet_separate_import_directive_groups", false),
         };
         let eol = match get("end_of_line") {
             Some("crlf") => "\r\n",

@@ -104,7 +104,7 @@ Indentforge prints the result without writing a file.
 
 ¹ Standalone HTML, CSS, JS and TS. The markup columns refer to Razor files only. Wrapping means inserting line breaks to fit a width. BlazorLore uses attribute counts. RazorFmt can wrap tags and formats single-line `@(...)` expressions. Pairing it with CSharpier keeps CSharpier in separate files. The [razor2 plugin](https://github.com/rmacfie/prettier-plugin-razor2#c-formatting) calls it inside Razor blocks.
 
-² The .NET options for spacing, braces and the indentation of `switch` and labels. The [few without an effect](REFERENCE.md#editorconfig) are mostly about line breaks, which follow the line width. Indentforge does not sort `using` lines.
+² The .NET options for spacing, braces and the indentation of `switch` and labels. The [few without an effect](REFERENCE.md#editorconfig) are mostly about line breaks, which follow the line width. [Sorting `using` lines](REFERENCE.md#presets-and-sorting) is opt-in.
 
 Based on the linked documentation in December 2026. Rows that name multiple tools need those tools together. [Microsoft’s Razor tooling](https://github.com/dotnet/razor) supplies Razor support in the editor. [`dotnet format`](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-format) covers the C# side in CI. Roslyn LSP and Conform can still provide code intelligence and format-on-save respectively.
 
@@ -317,7 +317,7 @@ Keep snapshots and deliberate syntax errors out of format-on-save and CI with [`
 
 To keep a hand-formatted C# statement or member, put `// indentforge-ignore` above it. For Razor markup, put `@* indentforge-ignore *@` above the element or component. [Inline ignores](REFERENCE.md#inline-ignores) also support ranges, XML elements and existing CSharpier comments.
 
-No config file is required. To start from a [preset](REFERENCE.md#presets-and-sorting), run `indentforge init --help`. Editors and CI share the same `.editorconfig`. [Sorting named JS and TS imports and exports](REFERENCE.md#presets-and-sorting) is opt-in.
+No config file is required. To start from a [preset](REFERENCE.md#presets-and-sorting), run `indentforge init --help`. Editors and CI share the same `.editorconfig`. [Sorting C# `using` lines and named JS and TS imports](REFERENCE.md#presets-and-sorting) is opt-in.
 
 ## How fast is it?
 
