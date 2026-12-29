@@ -183,7 +183,7 @@ The order of C# `using` lines and of imports and exports is preserved by default
 indentforge_sort_usings = true
 ```
 
-The order is the same as in Visual Studio and `dotnet format`: `extern alias`, `global using`, `System`, other namespaces, `using static`, aliases. `dotnet_sort_system_directives_first = false` sorts `System` with the others, and `dotnet_separate_import_directive_groups = true` puts a blank line between groups. Without that option, blank lines between `using` lines are removed. A comment directly above a line moves with it. A comment above the first line stays at the top. Lines never move across `#if`, `#region` or a comment with a blank line below it. Razor `@using` directives keep their order.
+The order is the same as in Visual Studio and `dotnet format`: `extern alias`, `global using`, `System`, other namespaces, `using static`, aliases. Only names with accented letters can end up in another place. `dotnet_sort_system_directives_first = false` sorts `System` with the others, and `dotnet_separate_import_directive_groups = true` puts a blank line between groups. Without that option, blank lines between `using` lines are removed. A comment directly above a line moves with it. A comment above the first line stays at the top. Lines never move across `#if`, `#region` or a comment with a blank line below it. Razor `@using` directives keep their order.
 
 To alphabetize named JS and TS bindings inside braces, add this.
 

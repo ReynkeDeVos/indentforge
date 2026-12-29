@@ -1,12 +1,12 @@
 //! Sorts the `using` lines of formatted C#. Only whole lines change places.
 use crate::Options;
-use crate::inline_ignore::directive;
+use crate::inline_ignore::{Directive, InlineIgnore, directive};
 use std::ops::Range;
 use tree_sitter::Node;
 
-pub fn sort(src: &str, root: Node, opts: &Options) -> String {
+pub fn sort(src: &str, root: Node, opts: &Options) -> Result<String, String> {
     let mut edits = Vec::new();
-    visit(src, root, opts, &mut edits);
+    visit(src, root, opts, &mut edits)?;
     let mut out = String::with_capacity(src.len());
     let mut pos = 0;
     for (range, lines) in edits {
@@ -14,34 +14,74 @@ pub fn sort(src: &str, root: Node, opts: &Options) -> String {
         out.push_str(&lines);
         pos = range.end;
     }
-    out + &src[pos..]
+    out.push_str(&src[pos..]);
+    let lines = |text: &str| {
+        let mut lines: Vec<_> = text
+            .lines()
+            .map(|line| line.trim_end().to_owned())
+            .collect();
+        lines.retain(|line| !line.is_empty());
+        lines.sort_unstable();
+        lines
+    };
+    if lines(src) != lines(&out) {
+        return Err("sorting would have changed the using lines".into());
+    }
+    Ok(out)
 }
 
-fn visit(src: &str, node: Node, opts: &Options, edits: &mut Vec<(Range<usize>, String)>) {
+fn visit(
+    src: &str,
+    node: Node,
+    opts: &Options,
+    edits: &mut Vec<(Range<usize>, String)>,
+) -> Result<(), String> {
     let nodes: Vec<_> = node.children(&mut node.walk()).collect();
+    let mut ignored = Vec::new();
+    let mut ignore = InlineIgnore::default();
+    let mut siblings = nodes.iter().copied();
+    while let Some(n) = siblings.next() {
+        let eligible = || n.kind().ends_with("_declaration");
+        if let Some(last) = ignore.end(n, &mut siblings, |n| marker(src, n), eligible)? {
+            ignored.push(n.start_byte()..last.end_byte());
+        }
+    }
+    let fixed = |n: Node| ignored.iter().any(|range| range.contains(&n.start_byte()));
+    // Anything else, such as `#if`, keeps its place, and no line moves across it.
+    // The parser can see a whole `#if` region as a comment.
+    let sortable = |n: Node| match n.kind() {
+        "using_directive" | "extern_alias_directive" => !fixed(n),
+        "comment" => !fixed(n) && !src[n.start_byte()..].starts_with('#'),
+        _ => false,
+    };
+    let mut end = 0;
     for run in nodes.chunk_by(|a, b| sortable(*a) && sortable(*b)) {
+        end += run.len();
         if sortable(run[0]) {
-            edits.extend(blocks(src, run, opts).unwrap_or_default());
+            edits.extend(blocks(src, run, nodes.get(end), opts).unwrap_or_default());
         } else if matches!(
             run[0].kind(),
             "namespace_declaration" | "file_scoped_namespace_declaration" | "declaration_list"
-        ) {
-            visit(src, run[0], opts, edits);
+        ) && !fixed(run[0])
+        {
+            visit(src, run[0], opts, edits)?;
         }
     }
+    Ok(())
 }
 
-/// Anything else, such as `#if`, keeps its place, and no line moves across it.
-fn sortable(n: Node) -> bool {
-    matches!(
-        n.kind(),
-        "using_directive" | "extern_alias_directive" | "comment"
-    )
+fn marker(src: &str, n: Node) -> Option<Directive> {
+    if n.kind() != "comment" {
+        return None;
+    }
+    directive(src[n.byte_range()].strip_prefix("//")?)
 }
 
 struct Line {
     /// With the comments directly above it and behind it.
     range: Range<usize>,
+    /// A `using` without a comment behind it.
+    bare: bool,
     key: Key,
 }
 
@@ -53,37 +93,48 @@ struct Key {
     kind: u8,
     /// Not in `System`.
     other: bool,
-    /// Without regard to case first.
-    parts: Vec<(String, String)>,
+    /// Without regard to case first, then lower case before upper case. `_` comes before digits.
+    parts: Vec<(String, Vec<bool>)>,
 }
 
-/// None if a line has an ignore comment or does not stand on its own.
-fn blocks(src: &str, run: &[Node], opts: &Options) -> Option<Vec<(Range<usize>, String)>> {
+/// None if an ignore comment is among the lines or a line does not stand on its own.
+fn blocks(
+    src: &str,
+    run: &[Node],
+    next: Option<&Node>,
+    opts: &Options,
+) -> Option<Vec<(Range<usize>, String)>> {
+    let last = run.iter().rposition(|n| n.kind() != "comment")?;
     let mut blocks = vec![Vec::<Line>::new()];
     let mut comments = None;
+    // The previous comment is on a line without code.
+    let mut standalone = false;
     for (i, n) in run.iter().enumerate() {
         let start = src[..n.start_byte()].rfind('\n').map_or(0, |i| i + 1);
         let own_line = src[start..n.start_byte()].trim().is_empty();
-        let text = &src[n.byte_range()];
         let lines = blocks.last_mut()?;
         if n.kind() != "comment" {
             if !own_line {
                 return None;
             }
+            standalone = false;
             lines.push(Line {
                 range: comments.take().unwrap_or(start)..n.end_byte(),
-                key: key(text, opts),
+                bare: n.kind() == "using_directive",
+                key: key(src, *n, opts),
             });
             continue;
         }
-        let inner = text
-            .trim_start_matches(['/', '*'])
-            .trim_end_matches(['*', '/']);
-        if directive(inner).is_some() {
+        standalone |= own_line;
+        if marker(src, *n).is_some() && (i < last || !standalone) {
             return None;
         }
-        if !own_line {
-            lines.last_mut()?.range.end = n.end_byte();
+        if !standalone {
+            // Without a line, it belongs to the code above, such as `namespace A; // comment`.
+            if let Some(line) = lines.last_mut() {
+                line.range.end = n.end_byte();
+                line.bare = false;
+            }
             continue;
         }
         let end = run.get(i + 1).map_or(src.len(), |n| n.start_byte());
@@ -94,6 +145,10 @@ fn blocks(src: &str, run: &[Node], opts: &Options) -> Option<Vec<(Range<usize>, 
         } else if !lines.is_empty() {
             comments.get_or_insert(start);
         }
+    }
+    let end = run[run.len() - 1].end_byte();
+    if !src[end..].lines().next().unwrap_or("").trim().is_empty() {
+        return None;
     }
     let mut edits = Vec::new();
     for mut lines in blocks.into_iter().filter(|lines| lines.len() > 1) {
@@ -107,18 +162,27 @@ fn blocks(src: &str, run: &[Node], opts: &Options) -> Option<Vec<(Range<usize>, 
             }
             out.push_str(&src[line.range.clone()]);
         }
+        // The formatter puts a blank line between a bare `using` and the code below it.
+        if range.end == end
+            && lines[lines.len() - 1].bare
+            && next.is_some_and(|n| !src[n.start_byte()..].starts_with(['/', '#']))
+            && !src[end..].starts_with("\n\n")
+        {
+            out.push('\n');
+        }
         edits.push((range, out));
     }
     Some(edits)
 }
 
-fn key(text: &str, opts: &Options) -> Key {
-    let mut text = text.trim_end_matches(';').trim();
+fn key(src: &str, node: Node, opts: &Options) -> Key {
+    let mut words = Vec::new();
+    tokens(src, node, &mut words);
+    let mut words = &words[..];
     let mut word = |word: &str| {
-        let rest = text.strip_prefix(word);
-        let rest = rest.filter(|rest| rest.starts_with(char::is_whitespace));
-        text = rest.map_or(text, str::trim_start);
-        rest.is_some()
+        let found = words.first() == Some(&word);
+        words = &words[usize::from(found)..];
+        found
     };
     let scope = if word("extern") {
         word("alias");
@@ -129,28 +193,46 @@ fn key(text: &str, opts: &Options) -> Key {
         2
     };
     word("using");
-    let fixed = word("static");
+    let is_static = word("static");
     word("unsafe");
-    let (name, kind) = match text.split_once('=') {
-        Some((alias, _)) => (alias.trim(), 2),
-        None => (text, u8::from(fixed)),
+    let (name, kind) = match words.iter().position(|word| *word == "=") {
+        Some(i) => (&words[..i], 2),
+        None => (words, u8::from(is_static)),
     };
-    let name = name.strip_prefix("global::").unwrap_or(name);
+    let name = name.strip_suffix(&[";"]).unwrap_or(name);
     let parts: Vec<_> = name
-        .split(['.', ':'])
-        .map(|part| (part.to_lowercase(), part.to_owned()))
+        .split(|word| matches!(*word, "." | "::"))
+        .map(|part| part.concat())
         .collect();
     Key {
         scope,
         kind,
-        other: opts.system_usings_first && kind < 2 && parts[0].1 != "System",
-        parts,
+        other: opts.system_usings_first && scope > 0 && parts[0] != "System",
+        parts: parts
+            .iter()
+            .map(|part| {
+                (
+                    part.to_lowercase().replace('_', " "),
+                    part.chars().map(char::is_uppercase).collect(),
+                )
+            })
+            .collect(),
+    }
+}
+
+/// Without comments and the `@` of names such as `@class`.
+fn tokens<'a>(src: &'a str, node: Node, out: &mut Vec<&'a str>) {
+    if node.child_count() == 0 && node.kind() != "comment" {
+        out.push(src[node.byte_range()].trim_start_matches('@'));
+    }
+    for child in node.children(&mut node.walk()) {
+        tokens(src, child, out);
     }
 }
 
 impl Key {
     fn same_group(&self, next: &Self) -> bool {
         (self.scope, self.kind) == (next.scope, next.kind)
-            && (self.kind > 0 || self.scope == 0 || self.parts[0].1 == next.parts[0].1)
+            && (self.kind > 0 || self.scope == 0 || self.parts[0] == next.parts[0])
     }
 }

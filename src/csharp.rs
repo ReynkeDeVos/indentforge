@@ -5,7 +5,7 @@ use tree_sitter::{Node, Parser, Tree};
 
 pub fn format(src: &str, opts: &Options) -> Result<String, String> {
     let out = rewrite(src, opts, 0, "", "", false)?;
-    if !opts.sort_usings || !out.contains("using ") {
+    if !opts.sort_usings || !(out.contains("using") || out.contains("extern")) {
         return Ok(out);
     }
     let mut parser = Parser::new();
@@ -13,7 +13,7 @@ pub fn format(src: &str, opts: &Options) -> Result<String, String> {
         .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
         .map_err(|e| e.to_string())?;
     let tree = parse(&mut parser, &out)?;
-    Ok(usings::sort(&out, tree.root_node(), opts))
+    usings::sort(&out, tree.root_node(), opts)
 }
 
 pub fn block(src: &str, opts: &Options, depth: usize, members: bool) -> Result<String, String> {
