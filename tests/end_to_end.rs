@@ -861,6 +861,10 @@ namespace A
             "using System /* a = b */;\nusing A_b;\nusing A1;\nusing app;\nusing App;\nusing @Zeta;\n",
         ),
         (
+            "using\n/// b\nstatic B;\nusing A;\n",
+            "using A;\nusing\n/// b\nstatic B;\n",
+        ),
+        (
             "using @static;\nusing B;\nusing static A;\n",
             "using B;\nusing @static;\nusing static A;\n",
         ),
@@ -881,6 +885,13 @@ namespace A
             "using System.Linq;\nusing App;\nusing System;\n"
         ),
         "using System;\nusing System .Linq;\n\nusing App;\n"
+    );
+    assert_eq!(
+        sorted(
+            "dotnet_separate_import_directive_groups=true\n",
+            "using B;\nusing A.B;\nglobal using A;\n"
+        ),
+        "global using A;\nusing A.B;\n\nusing B;\n"
     );
 
     // These stay where they are.

@@ -227,7 +227,10 @@ fn key(src: &str, node: Node, opts: &Options) -> Key {
 
 /// Without comments.
 fn tokens<'a>(src: &'a str, node: Node, out: &mut Vec<&'a str>) {
-    if node.child_count() == 0 && !node.kind().ends_with("comment") {
+    if node.kind().ends_with("comment") {
+        return;
+    }
+    if node.child_count() == 0 {
         out.push(&src[node.byte_range()]);
     }
     for child in node.children(&mut node.walk()) {
