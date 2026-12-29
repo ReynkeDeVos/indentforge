@@ -175,8 +175,16 @@ fn view(src: &str, all: bool) -> Vec<u8> {
             continue;
         }
         if rest.starts_with(b"<") {
-            let from = i + 1 + usize::from(rest.starts_with(b"</"));
+            if all && rest.starts_with(b"<!--") && budget.get() > 0 {
+                let end = find(rest, b"-->").map(|len| i + len + 3);
+                if let Some(end) = spend(i, end) {
+                    i = end;
+                    continue;
+                }
+            }
             let name = i + 1 + usize::from(rest.starts_with(b"<!"));
+            let from =
+                name + usize::from(rest.starts_with(b"</")) + usize::from(rest.starts_with(b"</!"));
             let count = bytes[from..]
                 .iter()
                 .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'_' || b >= 128)
@@ -193,7 +201,8 @@ fn view(src: &str, all: bool) -> Vec<u8> {
                     .take_while(|&&b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b) || b >= 128)
                     .count();
             if all
-                && at > name
+                && (bytes[name..].first())
+                    .is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_' || b >= 128)
                 && i >= tag.end
                 && !(i > 0
                     && (bytes[i - 1].is_ascii_alphanumeric() || b"_)]!".contains(&bytes[i - 1])))
@@ -279,7 +288,7 @@ fn view(src: &str, all: bool) -> Vec<u8> {
             continue;
         }
         if all && rest.starts_with("\u{feff}".as_bytes()) {
-            bytes[i..i + 3].fill(b'x');
+            bytes[i..i + 3].fill(b' ');
             i += 3;
             continue;
         }
@@ -465,9 +474,12 @@ fn comments_before_else(src: &[u8]) -> Option<Vec<u8>> {
     let mut out = None;
     let mut pos = 0;
     let mut string = false;
+    let mut escaped = false;
     while let Some(start) = find(&src[pos..], b"@*").map(|i| pos + i) {
         for &c in &src[pos..start] {
-            string = c != b'\n' && (string != (c == b'"'));
+            let quote = c == b'"' && !escaped;
+            string = c != b'\n' && (string != quote);
+            escaped = c == b'\\' && !escaped;
         }
         let mut rest = &src[start..];
         if find(&rest[2..], b"*@").is_none() {
@@ -864,6 +876,14 @@ impl<'a> Formatter<'a> {
         let mut siblings = 0..nodes.len();
         while let Some(i) = siblings.next() {
             let n = nodes[i];
+            // `view` gives a plain `switch` the space before it. In HTML it is only text.
+            if n.kind() == "razor_switch"
+                && self.raw(n).starts_with(char::is_whitespace)
+                && n.parent()
+                    .is_some_and(|p| p.kind() == "element" || p.parent().is_none())
+            {
+                return Err("Unsupported `switch` in text".into());
+            }
             let gap = &self.src[pos..n.start_byte()];
             if layout && gap.trim_ascii().is_empty() {
                 if i > 0
@@ -1212,6 +1232,8 @@ impl<'a> Formatter<'a> {
         let mut word = String::new();
         let mut quote = None;
         let mut pos = range.start;
+        // Each one can search the rest of a damaged tag.
+        let mut attempts = 1000;
         let mut atoms = nodes
             .iter()
             .filter(|n| n.kind().starts_with("razor_"))
@@ -1238,18 +1260,31 @@ impl<'a> Formatter<'a> {
             }
             // The recovery tree can hide a whole unquoted lambda behind a
             // placeholder. Keep its spaces and nested quotes inside one attribute.
+            let rest = &self.src[..range.end];
+            if self.recover && rest[pos..].starts_with("@@") {
+                word.push_str("@@");
+                pos += 2;
+                continue;
+            }
             if self.recover
-                && let rest = &self.src.as_bytes()[..range.end]
-                && let Some(end) = if rest[pos..].starts_with(b"@(") {
-                    balanced(rest, pos + 1, b')')
-                } else if rest[pos] == b'@' {
-                    let block = code_markup::statement(self.src, pos);
-                    let block = block.filter(|&end| end <= range.end);
-                    block.or_else(|| implicit(&rest[pos..], balanced).map(|len| pos + len))
-                } else {
-                    None
-                }
+                && attempts > 0
+                && (rest[pos..].starts_with("@(")
+                    || rest[pos..].starts_with('@')
+                        && !rest[..pos].ends_with(|c: char| c.is_ascii_alphanumeric()))
             {
+                let bytes = rest.as_bytes();
+                let end = if rest[pos..].starts_with("@(") {
+                    balanced(bytes, pos + 1, b')')
+                } else {
+                    code_markup::statement(rest, pos)
+                        .or_else(|| implicit(&bytes[pos..], balanced).map(|len| pos + len))
+                };
+                let Some(end) = end else {
+                    attempts -= 1;
+                    word.push('@');
+                    pos += 1;
+                    continue;
+                };
                 word.push_str(&self.src[pos..end]);
                 pos = end;
                 while atoms.peek().is_some_and(|atom| atom.start_byte() < end) {
@@ -1848,6 +1883,22 @@ mod tests {
                 Options::default(),
             );
         }
+        for (input, expected) in [
+            (
+                "<!-- don't -->\n@if (x)\n{\n<!p>a</!p>\n}\n<!-- it's -->",
+                "<!-- don't -->\n@if (x)\n{\n    <!p>a</!p>\n}\n<!-- it's -->",
+            ),
+            (
+                "@page\n\u{feff}@if (a)\n{\n    switch (b)\n    {\n        case 1:\n        <p>x</p>\n        break;\n    }\n}",
+                "@page\n\u{feff}@if (a)\n{\n    switch (b)\n    {\n        case 1:\n            <p>x</p>\n            break;\n    }\n}",
+            ),
+            ("<!my_p  a=\"b\">x</!my_p>", "<!my_p a=\"b\">x</!my_p>"),
+        ] {
+            check(input, expected, Options::default());
+        }
+        // This `switch` is text.
+        let input = "<!p>x</!p>\n<div>\n    Hello, switch (x)\n    {\n        case 1:\n            <p>x</p>\n    }\n</div>";
+        assert!(format(input, &Options::default()).is_err());
         // This one needs only the first masks. The others would read the string as a tag.
         let input = "<table><tbody><tr></tr></table>\n@if (x)\n{\nvar s = \"<div \";\n@if (y)\n{\n<p>x</p>\n}\nvar t = \">\";\n}";
         let output = format(input, &Options::default()).unwrap();
@@ -1860,6 +1911,11 @@ mod tests {
         let input = "<p a=@F(b)>x</p>\n@for (var i=0;i<n;i++)\n{\n    @if (i>0)\n    {\n        <b>x</b>\n    }\n}";
         check(input, &input.replace("i=0;i<n;", "i = 0; i<n; "), tight);
         // Every search for an end stops at some point.
+        let part = "@@if(x){ @if(x){ ".repeat(10_000);
+        let input = format!("<table><tbody><tr></tr></table>\n<p title=\"{part}\"></p>");
+        let start = std::time::Instant::now();
+        let _ = format(&input, &Options::default());
+        assert!(start.elapsed().as_secs() < 20);
         for part in [" switch(x){", "<a ", "@a(", "<a @if(", "<!script>"] {
             let input = format!("<p>@a[@b]</p>\n{}", part.repeat(20_000));
             let start = std::time::Instant::now();

@@ -20,6 +20,10 @@ while read -r name url revision; do
   sed -n "s|^! $name/||p" "$here/projects.txt" | sort >"$work/expected"
   "$bin" check --no-cache . >"$work/second" 2>"$work/second-errors" || status=$((status > $? ? status : $?))
   echo "$name: $("$bin" list-files . | wc -l) files, $(wc -l <"$work/rejected") rejected"
+  # An error without a file name.
+  if grep '^indentforge: [^.]' "$work/errors"; then
+    failed=1
+  fi
   # `<` was accepted for the first time, `>` is new trouble.
   if ! diff "$work/expected" "$work/rejected" || ! diff "$work/errors" "$work/second-errors" ||
     [[ -s $work/second || $status -gt 2 || $status -ne 0 && ! -s $work/expected ]]; then
