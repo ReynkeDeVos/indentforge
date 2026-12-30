@@ -801,11 +801,69 @@ fn sort_named_bindings_without_reordering_modules() {
 }
 
 #[test]
+fn sort_razor_usings() {
+    let dir = tempdir().unwrap();
+    let config = dir.path().join(".editorconfig");
+    let sorted = |extra: &str, code: &str| {
+        fs::write(&config, format!("root=true\n[*]\n{extra}")).unwrap();
+        let file = dir.path().join("a.razor");
+        let result = format(&file, code, None).unwrap();
+        assert_eq!(format(&file, &result, None).unwrap(), result);
+        result
+    };
+    let code = "@page \"/a\"\n@using Zeta\n@using System.Linq;\n@using App\n\n@using static System.Math\n@using J = System.Text.Json\n@inject Foo Foo\n@using C\n@* heading *@\n@using B\n@using A\n\n<p>a</p>\n";
+    let expected = "@page \"/a\"\n@using System.Linq;\n@using App\n@using Zeta\n@using static System.Math\n@using J = System.Text.Json\n@inject Foo Foo\n@using C\n@* heading *@\n@using A\n@using B\n\n<p>a</p>\n";
+    assert_eq!(sorted("", code), expected);
+    assert_eq!(sorted("indentforge_sort_usings=false", code), code);
+    let grouped = sorted("dotnet_separate_import_directive_groups=true", code);
+    assert!(grouped.contains("Linq;\n\n@using App\n\n@using Zeta\n\n@using static"));
+    let ignored = "@* indentforge-ignore-start *@\n@using C\n@using A\n@* indentforge-ignore-end *@\n<p>a</p>\n";
+    assert_eq!(sorted("", ignored), ignored);
+    // The C# in a page with markup in it follows the same rules.
+    let code = "@code\n{\n    static public int C;\n    RenderFragment F => @<p>@C</p>;\n    enum E { A, B }\n}\n";
+    let expected = "@code\n{\n    public static int C;\n\n    RenderFragment F => @<p>@C</p>;\n\n    enum E\n    {\n        A,\n        B,\n    }\n}\n";
+    assert_eq!(sorted("", code), expected);
+    let off = "indentforge_sort_modifiers=false\nindentforge_trailing_commas=false\n";
+    let result = sorted(off, code);
+    assert!(result.contains("static public int C;") && result.contains("        B\n"));
+}
+
+#[test]
+fn csharp_in_razor_directives() {
+    for (code, expected) in [
+        (
+            "@inject   IMap<string,int>   Map",
+            "@inject IMap<string, int> Map",
+        ),
+        (
+            "@attribute [ Authorize( Roles=\"a,  b\",Policy=X ) ]",
+            "@attribute [Authorize(Roles = \"a,  b\", Policy = X)]",
+        ),
+        ("@attribute [A(new[]{1,})]", "@attribute [A(new[] { 1, })]"),
+        (
+            "@typeparam T   where T:class,new()",
+            "@typeparam T where T : class, new()",
+        ),
+        ("@typeparam TItem", "@typeparam TItem"),
+        ("@inherits  Base<int,string>", "@inherits Base<int, string>"),
+        ("@implements  I<A,B>", "@implements I<A, B>"),
+        ("@page  \"/a/{Id:int}\"", "@page \"/a/{Id:int}\""),
+    ] {
+        let page = |line: &str| format!("{line}\n<p>a</p>\n");
+        assert_eq!(stable("Page.razor", &page(code)), page(expected));
+    }
+    assert_eq!(
+        stable("Page.cshtml", "@model  Page<A,B>\n<p>a</p>\n"),
+        "@model Page<A, B>\n<p>a</p>\n"
+    );
+}
+
+#[test]
 fn sort_usings() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("a.cs");
     let sorted = |extra: &str, code: &str| {
-        let config = format!("root=true\n[*.cs]\nindentforge_sort_usings=true\n{extra}");
+        let config = format!("root=true\n[*.cs]\n{extra}");
         fs::write(dir.path().join(".editorconfig"), config).unwrap();
         let result = format(&file, code, None).unwrap();
         assert_eq!(format(&file, &result, None).unwrap(), result);
@@ -947,11 +1005,8 @@ namespace A
     ] {
         assert_eq!(sorted("", code), code);
     }
-    fs::remove_file(dir.path().join(".editorconfig")).unwrap();
-    assert_eq!(
-        format(&file, "using B;\nusing A;\n", None).unwrap(),
-        "using B;\nusing A;\n"
-    );
+    let off = "using B;\n\nusing A;\n";
+    assert_eq!(sorted("indentforge_sort_usings=false\n", off), off);
 }
 
 #[test]

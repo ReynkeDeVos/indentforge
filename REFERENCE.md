@@ -116,7 +116,7 @@ The preferred width is 100 columns. Long calls and component attributes break ac
 
 | Files | Behavior |
 | --- | --- |
-| C# and scripts | Four spaces, Allman braces, wrapping for calls, parameters, initializers, chains and expressions. Parsed C# is checked again after changes for syntax and token preservation. |
+| C# and scripts | Four spaces, Allman braces, wrapping for calls, parameters, initializers, chains and expressions. Parsed C# is checked again after changes for syntax and token preservation. [Sorting and trailing commas](#sorting-commas-and-blank-lines) are the only changes beyond whitespace. |
 | Razor and CSHTML | Four spaces, HTML nesting and attribute wrapping, C# blocks, expressions, control flow and [inline JS, CSS and JSON](#inline-js-css-and-json). Mixed content and whitespace-sensitive regions receive conservative handling. |
 | XML, MSBuild and resources | Two spaces. Preserves namespace declarations, values, mixed content, CDATA and `xml:space="preserve"`. |
 | YAML and YML | Two spaces by default, even with a global tab preference. The formatter checks parsed values, tags, aliases and structure before writing. A final literal or folded block keeps the original trailing line breaks. |
@@ -158,7 +158,7 @@ These stay as they are:
 - `style` and event attributes with a `&` directly before a letter, a digit or `#`, as in `&quot;`, or with comments, template literals or C# over several lines
 - Everything inside `<svg>`
 
-## Presets and sorting
+## Presets
 
 Run one command in a project without an existing `.editorconfig`. If you already have one, merge the relevant settings from the linked file. All editors and the CLI read the same file.
 
@@ -176,16 +176,43 @@ Run one command in a project without an existing `.editorconfig`. If you already
 
 These starting points cover a subset of [Google’s C# guide](https://google.github.io/styleguide/csharpguide.html) and [Microsoft’s ASP.NET Core settings](https://github.com/dotnet/aspnetcore/blob/main/.editorconfig). Each project preset links to its source in the first line. We extend selected C# layout settings to Razor. These are project examples, with no claim of company-wide rules, naming enforcement or exact vendor output. Check your diff before adopting a preset that changes line endings.
 
-The order of C# `using` lines and of imports and exports is preserved by default. To sort `using` lines, add this to `.editorconfig`.
+## Sorting, commas and blank lines
+
+These go beyond whitespace. All of them are on by default in C# and in the C# of Razor files. To turn one off, add its line to `.editorconfig`.
 
 ```ini
-[*.cs]
-indentforge_sort_usings = true
+[*.{cs,csx,razor,cshtml}]
+indentforge_sort_usings = false
+indentforge_sort_modifiers = false
+indentforge_trailing_commas = false
+indentforge_separate_members = false
 ```
 
-The order is the same as in Visual Studio and `dotnet format`: `extern alias`, `global using`, `System`, other namespaces, `using static`, aliases. Only names with letters outside of ASCII and generic types after `using static` can end up in another place. `dotnet_sort_system_directives_first = false` sorts `System` with the others, and `dotnet_separate_import_directive_groups = true` puts a blank line between groups. Without that option, blank lines between `using` lines are removed. A comment directly above a line moves with it. A comment above the first line stays at the top. Lines never move across `#if`, `#region` or a comment with a blank line below it. Razor `@using` directives keep their order.
+**`using` lines** have the same order as in Visual Studio and `dotnet format`: `extern alias`, `global using`, `System`, other namespaces, `using static`, aliases. Only names with letters outside of ASCII and generic types after `using static` can end up in another place.
 
-To alphabetize named JS and TS bindings inside braces, add this.
+- `dotnet_sort_system_directives_first = false` sorts `System` with the others.
+- `dotnet_separate_import_directive_groups = true` puts a blank line between groups. Without it, blank lines between `using` lines are removed.
+- A comment directly above a line moves with it. A comment above the first line stays at the top. Lines never move across `#if`, `#region` or a comment with a blank line below it.
+- `@using` lines in Razor files follow the same order. They never move across a comment or another directive.
+- Unused lines stay. Finding them needs the whole project, which `dotnet format style` loads.
+
+**Modifiers** follow `csharp_preferred_modifier_order`, or the default of .NET without it: `static public` becomes `public static`. A declaration with a modifier that is missing in your list stays as it is.
+
+**The last item of a list** gets a comma if the list is broken over several lines, so that a new item changes one line instead of two. On one line the comma is removed. This covers initializers, collection expressions, `with`, `switch` expressions and enums.
+
+```csharp
+var settings = new Settings
+{
+    Lifetime = 7200,
+    Name = "a",
+};
+```
+
+**Members** with attributes, with a documentation comment or with a body over several lines have a blank line around them. In enums, only documentation comments count. With `false`, your own blank lines decide, except between methods and between members of different kinds.
+
+### JavaScript and TypeScript
+
+Imports and exports keep their order, because an import can run code. To alphabetize the names inside braces, add this.
 
 ```ini
 [*.{js,mjs,cjs,ts,mts,cts}]
@@ -229,6 +256,8 @@ C# and Razor follow these [.NET formatting options](https://learn.microsoft.com/
 | `csharp_space_around_binary_operators` | `before_and_after`, `none` |
 | the other `csharp_space_*` options | `true`, `false` |
 | `dotnet_style_operator_placement_when_wrapping` | `beginning_of_line`, `end_of_line` |
+| `dotnet_sort_system_directives_first`, `dotnet_separate_import_directive_groups` | `true`, `false` |
+| `csharp_preferred_modifier_order` | a list such as `public, private, static` |
 
 A severity (`none:silent`) or a comment (`none # why`) after the value is fine.
 
@@ -237,8 +266,7 @@ These have no effect:
 - `csharp_preserve_single_line_statements`, `csharp_preserve_single_line_blocks`, `csharp_new_line_before_members_in_*` and `csharp_new_line_between_query_expression_clauses`. The line width decides where such code breaks.
 - `csharp_indent_block_contents` and `csharp_indent_braces`. Block contents are always indented, braces never are.
 - `ignore` for `csharp_space_around_declaration_statements` and `csharp_space_around_binary_operators`. Extra spaces are always removed.
-- `dotnet_sort_system_directives_first` and `dotnet_separate_import_directive_groups` without [`indentforge_sort_usings`](#presets-and-sorting).
-- All code style and naming rules. Indentforge never rewrites code. Use `dotnet format style` for these.
+- All other code style and naming rules. Use `dotnet format style` for these.
 
 A line without a value, such as `required_modifiers =`, is ignored.
 
@@ -264,7 +292,38 @@ A formatter update should never surprise you with a large diff. Indentforge foll
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
 
-### 0.4.2 (not released yet)
+### 0.5.0 (not released yet)
+
+**`using` lines are sorted by default**, now also `@using` in Razor files. Before, this needed `indentforge_sort_usings = true`.
+
+**Lists over several lines end with a comma, modifiers are in the .NET order, and members with attributes or documentation have a blank line before them.** [Each of these can be turned off](#sorting-commas-and-blank-lines).
+
+```diff
+-using Zeta;
+ using System;
++using Zeta;
+
+ class Settings
+ {
+     public int A { get; set; }
++
+     /// <summary>The names.</summary>
+-    static public string[] Names = new[]
++    public static string[] Names = new[]
+     {
+         "a rather long name",
+-        "another long name"
++        "another long name",
+     };
+ }
+```
+
+**Razor:** the C# in `@inject`, `@attribute`, `@model`, `@inherits`, `@implements` and `@typeparam` is formatted.
+
+```diff
+-@attribute [ Authorize( Roles="Admin" ) ]
++@attribute [Authorize(Roles = "Admin")]
+```
 
 **These files were refused and are formatted now:** Razor pages with a comment `@* … *@` between the `}` of an `if` without `@` and its `else`, Razor pages with a byte order mark in the middle, and YAML text blocks with lines that contain only spaces.
 
@@ -293,7 +352,7 @@ Pin the version in your project so that every developer, editor and pipeline giv
 
 Comments that an earlier version has moved stay where they are now.
 
-**New:** `indentforge_sort_usings = true` [sorts `using` lines](#presets-and-sorting).
+**New:** `indentforge_sort_usings = true` [sorts `using` lines](#sorting-commas-and-blank-lines).
 
 **Razor:** these were refused and are formatted now: `@context[@column.Key]`, `@onclick=@Open(a, b)`, `@if (a && @Model.Open)`, markup inside a `switch` without `@`, `@if` inside a tag, `<!p>` and pages that start with `{`. A long call such as `@await Html.PartialAsync("Table", new Model { … })` that was written over several lines no longer ends up on one line.
 

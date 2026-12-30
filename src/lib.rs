@@ -100,8 +100,27 @@ pub struct Options {
     pub sort_usings: bool,
     pub system_usings_first: bool,
     pub separate_usings: bool,
+    pub trailing_commas: bool,
+    pub separate_members: bool,
+    /// With commas in between. Empty keeps the written order.
+    pub modifier_order: String,
 }
+
+/// The default of `csharp_preferred_modifier_order` in .NET.
+pub(crate) const MODIFIERS: &str = "public,private,protected,internal,file,static,extern,new,virtual,abstract,sealed,override,readonly,unsafe,required,volatile,async";
+
 impl Options {
+    /// Changes nothing but whitespace. None if these options already do that.
+    pub(crate) fn whitespace_only(&self) -> Option<Self> {
+        let more = self.sort_usings || self.trailing_commas || !self.modifier_order.is_empty();
+        more.then(|| Self {
+            sort_usings: false,
+            trailing_commas: false,
+            modifier_order: String::new(),
+            ..self.clone()
+        })
+    }
+
     fn indent_width(&self) -> usize {
         if self.indent == "\t" {
             self.tab_width
@@ -153,9 +172,12 @@ impl Default for Options {
             single_quotes: false,
             wrap_attributes: true,
             sort_named_imports_exports: false,
-            sort_usings: false,
+            sort_usings: true,
             system_usings_first: true,
             separate_usings: false,
+            trailing_commas: true,
+            separate_members: true,
+            modifier_order: MODIFIERS.into(),
         }
     }
 }
@@ -368,7 +390,8 @@ pub fn format_with(path: &Path, source: &str, cfg: &Settings) -> Result<String> 
                     razor::format_rare(text, opts).map_err(|_| error)
                 }
                 result => result,
-            },
+            }
+            .map(|page| razor::sort_usings(page, opts)),
             Language::Yaml => yaml::format(text, opts),
             Language::Xml => xml::format(text, opts),
             Language::Web => {

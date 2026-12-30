@@ -4,15 +4,10 @@ use std::{borrow::Cow, ops::Range};
 use tree_sitter::{Node, Parser, Tree};
 
 pub fn format(src: &str, opts: &Options) -> Result<String, String> {
-    let out = rewrite(src, opts, 0, "", "", false)?;
-    if !opts.sort_usings || !(out.contains("using") || out.contains("extern")) {
+    let (out, tree) = rewrite_from(src, opts, 0, "", "", false, 0)?;
+    if !opts.sort_usings {
         return Ok(out);
     }
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
-        .map_err(|e| e.to_string())?;
-    let tree = parse(&mut parser, &out)?;
     usings::sort(&out, tree.root_node(), opts)
 }
 
@@ -39,7 +34,7 @@ pub fn wrapped_expression(
     depth: usize,
     used: usize,
 ) -> Result<String, String> {
-    rewrite_from(src, opts, depth, EXPRESSION.0, EXPRESSION.1, false, used)
+    rewrite_from(src, opts, depth, EXPRESSION.0, EXPRESSION.1, false, used).map(|(out, _)| out)
 }
 
 // Work around grammar ambiguities only in the parser's copy. Keep byte offsets
@@ -217,9 +212,10 @@ fn rewrite(
     suffix: &str,
     inline: bool,
 ) -> Result<String, String> {
-    rewrite_from(src, opts, depth, prefix, suffix, inline, 0)
+    rewrite_from(src, opts, depth, prefix, suffix, inline, 0).map(|(out, _)| out)
 }
 
+/// Also returns the syntax tree of the result.
 fn rewrite_from(
     src: &str,
     opts: &Options,
@@ -228,7 +224,7 @@ fn rewrite_from(
     suffix: &str,
     inline: bool,
     used: usize,
-) -> Result<String, String> {
+) -> Result<(String, Tree), String> {
     let run = |limit| rewrite_within(limit, src, opts, depth, prefix, suffix, inline, used);
     match run(256) {
         // Each operator in a long chain adds a level. Such files are rare, so only they pay for a
@@ -255,7 +251,7 @@ fn rewrite_within(
     suffix: &str,
     inline: bool,
     used: usize,
-) -> Result<String, String> {
+) -> Result<(String, Tree), String> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
@@ -274,8 +270,18 @@ fn rewrite_within(
         opts,
         base: depth,
         limit,
+        moved: vec![],
     };
     layout.collect(tree.root_node(), "", "", depth, 0, None)?;
+    if !layout.moved.is_empty() {
+        let mut sorted = src.to_owned();
+        // From the end, so that the other positions stay valid.
+        layout.moved.sort_by_key(|(range, _)| range.start);
+        for (range, words) in layout.moved.iter().rev() {
+            sorted.replace_range(range.start - prefix.len()..range.end - prefix.len(), words);
+        }
+        return rewrite_within(limit, &sorted, opts, depth, prefix, suffix, inline, used);
+    }
     let output = layout.render(inline, used);
     if output != src.trim_end_matches('\n') {
         let formatted = if prefix.is_empty() {
@@ -286,13 +292,13 @@ fn rewrite_within(
         let check =
             parse(&mut parser, &formatted).map_err(|e| format!("formatter produced {e}"))?;
         // The grammar omits optional punctuation from its visible children.
-        if !crate::same_text(src, &output)
-            || !unchanged(tree.root_node(), check.root_node(), &input, &formatted)
-        {
+        let trees = (tree.root_node(), check.root_node());
+        if !unchanged(trees.0, trees.1, &input, &formatted, opts.trailing_commas) {
             return Err("formatting would change C# syntax or tokens".into());
         }
+        return Ok((output, check));
     }
-    Ok(output)
+    Ok((output, tree))
 }
 
 // Keep the contents of literals and inactive conditional branches byte-for-byte.
@@ -311,10 +317,35 @@ fn atomic(node: Node) -> bool {
         || node.kind().starts_with("preproc_")
 }
 
-fn unchanged(a: Node, b: Node, left: &str, right: &str) -> bool {
-    let mut pairs = vec![(a, b)];
-    while let Some((a, b)) = pairs.pop() {
-        if a.kind_id() != b.kind_id() || a.child_count() != b.child_count() {
+/// `commas` allows a comma after the last item of a list to come or go.
+fn unchanged(a: Node, b: Node, left: &str, right: &str, commas: bool) -> bool {
+    let mut pairs = vec![(a, b, "")];
+    let mut ignored = (vec![], vec![]);
+    while let Some((a, b, parent)) = pairs.pop() {
+        if a.kind_id() != b.kind_id() {
+            return false;
+        }
+        if commas && trailing_comma(a.kind(), parent) && !atomic(a) && !atomic(b) {
+            let items = |n: Node<'_>, ignored: &mut Vec<usize>| {
+                let comma = last_comma(n);
+                ignored.extend(comma.map(|i| n.child(i as u32).unwrap().start_byte()));
+                comma
+            };
+            let (x, y) = (items(a, &mut ignored.0), items(b, &mut ignored.1));
+            let count =
+                |n: Node, comma: Option<usize>| n.child_count() - u32::from(comma.is_some());
+            if count(a, x) != count(b, y) {
+                return false;
+            }
+            let (mut p, mut q) = (a.walk(), b.walk());
+            let left = a.children(&mut p).enumerate();
+            let right = b.children(&mut q).enumerate();
+            let left = left.filter(|(i, _)| Some(*i) != x).map(|(_, n)| n);
+            let right = right.filter(|(i, _)| Some(*i) != y).map(|(_, n)| n);
+            pairs.extend(left.zip(right).map(|(x, y)| (x, y, a.kind())));
+            continue;
+        }
+        if a.child_count() != b.child_count() {
             return false;
         }
         let (x, y) = (&left[a.byte_range()], &right[b.byte_range()]);
@@ -324,14 +355,57 @@ fn unchanged(a: Node, b: Node, left: &str, right: &str) -> bool {
         } else if atomic(a) {
             x.trim_end_matches('\n') == y.trim_end_matches('\n')
         } else {
-            pairs.extend(a.children(&mut a.walk()).zip(b.children(&mut b.walk())));
+            let (mut p, mut q) = (a.walk(), b.walk());
+            let children = a.children(&mut p).zip(b.children(&mut q));
+            pairs.extend(children.map(|(x, y)| (x, y, a.kind())));
             true
         };
         if !same {
             return false;
         }
     }
-    true
+    let text = |text: &str, mut ignored: Vec<usize>| {
+        ignored.sort_unstable();
+        let mut bytes = text.as_bytes().to_vec();
+        for i in ignored {
+            bytes[i] = b' ';
+        }
+        bytes.retain(|b| !b.is_ascii_whitespace());
+        bytes
+    };
+    if ignored.0.is_empty() && ignored.1.is_empty() {
+        crate::same_text(left, right)
+    } else {
+        text(left, ignored.0) == text(right, ignored.1)
+    }
+}
+
+/// Lists in braces or brackets that get a comma after the last item when they are broken. Patterns
+/// may have one too, but nobody writes it. In `new() { { key, value } }` the inner list may not.
+fn trailing_comma(kind: &str, parent: &str) -> bool {
+    (kind, parent) != ("initializer_expression", "initializer_expression")
+        && matches!(
+            kind,
+            "initializer_expression"
+                | "anonymous_object_creation_expression"
+                | "with_expression"
+                | "collection_expression"
+                | "switch_expression"
+                | "enum_member_declaration_list"
+        )
+}
+
+/// The position of a comma after the last item.
+fn last_comma(list: Node) -> Option<usize> {
+    let mut cursor = list.walk();
+    let children: Vec<_> = list.children(&mut cursor).map(|n| n.kind()).collect();
+    let mut last = children.iter().enumerate().rev().skip(1);
+    let mut last = last.by_ref().filter(|(_, kind)| !kind.ends_with("comment"));
+    let (i, kind) = last.next()?;
+    let item = last
+        .next()
+        .is_some_and(|(_, kind)| !matches!(*kind, "{" | "["));
+    (*kind == "," && item).then_some(i)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -350,6 +424,15 @@ struct Token<'a> {
     gap: Gap,
     end: usize,
     wrap: Option<usize>,
+    /// A comma after the last item. It is only printed where the list is broken.
+    trailing: Option<List>,
+}
+
+#[derive(Clone, Copy)]
+enum List {
+    /// Always broken, such as an `enum`.
+    Expanded,
+    Group(usize),
 }
 
 impl Token<'_> {
@@ -472,6 +555,8 @@ struct Layout<'a> {
     base: usize,
     limit: usize,
     tokens: Vec<Token<'a>>,
+    /// Modifiers in the wrong order, with what belongs in their place.
+    moved: Vec<(Range<usize>, &'a str)>,
 }
 
 impl<'a> Layout<'a> {
@@ -489,14 +574,74 @@ impl<'a> Layout<'a> {
             kind,
             depth,
             wrap: None,
+            trailing: None,
             gap: Gap::Tight,
             end: start + text.len(),
         };
-        if let Some(prev) = self.tokens.last() {
+        if let Some(prev) = self.tokens.iter().rfind(|t| t.trailing.is_none()) {
             let between = &self.src[prev.end..start];
             t.gap = gap(prev, &t, between, self.opts);
         }
         t
+    }
+
+    /// Before the closing brace: marks the comma after the last item or adds one.
+    fn end_list(&mut self, start: usize, kind: &'a str, list: List) {
+        let last = self.tokens[start..].iter().rposition(|t| {
+            // A longer comment is an ignored range or an inactive `#if`.
+            !t.comment() || t.text.starts_with('#') || t.text.contains('\n')
+        });
+        let Some(i) = last.map(|i| start + i) else {
+            return;
+        };
+        let t = &self.tokens[i];
+        if t.comment() || t.directive() || t.kind == "ignored" {
+            return;
+        }
+        // The list is empty.
+        if matches!(t.text, "{" | "[") {
+            return;
+        }
+        if t.parent == kind && t.kind == "," {
+            self.tokens[i].trailing = Some(list);
+            return;
+        }
+        let mut comma = Token {
+            text: ",",
+            kind: ",",
+            parent: kind,
+            depth: t.depth,
+            gap: Gap::Tight,
+            end: t.end,
+            wrap: None,
+            trailing: Some(list),
+        };
+        comma.gap = gap(t, &comma, "", self.opts);
+        self.tokens.insert(i + 1, comma);
+    }
+
+    /// Notes modifiers that are not in the preferred order. `partial`, `const` and `fixed` have
+    /// to stay last, and a modifier that is not in the preferred order keeps all in place.
+    fn sort_modifiers(&mut self, n: Node<'a>) {
+        let rank = |n: Node| {
+            let word = &self.src[n.byte_range()];
+            match self.opts.modifier_order.split(',').position(|w| w == word) {
+                None if matches!(word, "partial" | "const" | "fixed") => Some(usize::MAX),
+                rank => rank,
+            }
+        };
+        let nodes: Vec<_> = n.children(&mut n.walk()).collect();
+        let mut moved = vec![];
+        for run in nodes.chunk_by(|a, b| a.kind() == "modifier" && b.kind() == "modifier") {
+            let ranks: Option<Vec<_>> = run.iter().map(|n| rank(*n)).collect();
+            if let Some(ranks) = ranks.filter(|ranks| !ranks.is_sorted()) {
+                let mut order: Vec<_> = (0..run.len()).collect();
+                order.sort_by_key(|&i| ranks[i]);
+                let words = order.iter().map(|&i| &self.src[run[i].byte_range()]);
+                moved.extend(run.iter().map(Node::byte_range).zip(words));
+            }
+        }
+        self.moved.extend(moved);
     }
 
     fn collect(
@@ -553,7 +698,9 @@ impl<'a> Layout<'a> {
         let case_indent = kind == "switch_section" && case_indent(n, self.opts);
         let mut inside = false;
         let mut after_label = false;
+        let mut sorted = self.opts.modifier_order.is_empty();
         let mut previous = "";
+        let mut previous_tall = false;
         let mut cursor = n.walk();
         let expanded = matches!(
             kind,
@@ -592,6 +739,14 @@ impl<'a> Layout<'a> {
             }
             if k == "}" {
                 inside = false
+            }
+            if self.opts.trailing_commas && matches!(k, "}" | "]") && trailing_comma(kind, parent) {
+                let list = list.map_or(List::Expanded, List::Group);
+                self.end_list(start, kind, list);
+            }
+            if k == "modifier" && previous == k && !sorted {
+                sorted = true;
+                self.sort_modifiers(n);
             }
             let unbraced = matches!(
                 kind,
@@ -774,8 +929,16 @@ impl<'a> Layout<'a> {
             if k == ":" && matches!(kind, "switch_section" | "labeled_statement") {
                 after_label = true
             }
+            // Such as a property with a body.
+            let tall = k.ends_with("_declaration")
+                && kind != "enum_member_declaration_list"
+                && self.tokens[index..]
+                    .iter()
+                    .any(|t| t.text == "{" && matches!(t.parent, "expanded" | "hugged"));
             if index > start {
-                let before = &self.src[self.tokens[index - 1].end..child.start_byte()];
+                let last = &self.tokens[index - 1];
+                let before = &self.src[last.end..child.start_byte()];
+
                 let t = &mut self.tokens[index];
                 let blank = (previous == "using_directive"
                     && k != "using_directive"
@@ -797,6 +960,20 @@ impl<'a> Layout<'a> {
                                     | "property_declaration"
                                     | "event_field_declaration"
                             )));
+                let separate = self.opts.separate_members
+                    && if kind == "enum_member_declaration_list" {
+                        previous == "," && k == "documentation_comment" && before.contains('\n')
+                    } else {
+                        previous.ends_with("_declaration")
+                            && (k == "documentation_comment" && before.contains('\n')
+                                || k.ends_with("_declaration")
+                                    && (previous_tall
+                                        || tall
+                                        || child
+                                            .child(0)
+                                            .is_some_and(|n| n.kind() == "attribute_list")))
+                    };
+                let blank = blank || separate;
                 let members = matches!(kind, "declaration_list" | "extension_body")
                     && previous.ends_with("_declaration")
                     && k.ends_with("_declaration");
@@ -814,6 +991,7 @@ impl<'a> Layout<'a> {
                 }
             }
             previous = k;
+            previous_tall = tall;
         }
         // Tree-sitter hides the optional semicolon after a braced declaration.
         if kind.ends_with("_declaration")
@@ -830,6 +1008,7 @@ impl<'a> Layout<'a> {
                 gap: Gap::Tight,
                 end: n.end_byte(),
                 wrap: None,
+                trailing: None,
             });
         }
         if let Some(id) = group {
@@ -902,9 +1081,16 @@ impl<'a> Layout<'a> {
                 space |= comment.starts_with("/*");
             }
             comment = if t.comment() { t.text } else { "" };
+            // Not in a list on one line.
+            let text = if t.trailing.is_some() {
+                0
+            } else {
+                width(t.text)
+            };
+            space &= t.trailing.is_none();
             spaces.push(usize::from(space));
             lines.push(lines.last().unwrap() + usize::from(t.gap >= Gap::Line));
-            widths.push(widths.last().unwrap() + width(t.text) + usize::from(space));
+            widths.push(widths.last().unwrap() + text + usize::from(space));
         }
         let mut ends = vec![0usize; self.tokens.len() + 1];
         let mut extra = 0usize;
@@ -912,6 +1098,9 @@ impl<'a> Layout<'a> {
         let mut line_start = 0usize;
         for (i, t) in self.tokens.iter().enumerate() {
             extra -= ends[i];
+            if t.trailing.is_some() && (inline || !self.breaks(t)) {
+                continue;
+            }
             let mut gap = t.gap;
             let mut opening_brace = false;
             if inline
@@ -935,6 +1124,8 @@ impl<'a> Layout<'a> {
                     + usize::from(
                         condition.is_some_and(|(_, operators)| operators.is_some_and(broken)),
                     );
+                let comma = |i: usize| self.tokens.get(i).is_some_and(|t| self.breaks(t));
+                let (comma, after) = (comma(self.groups[id].end), comma(self.groups[id].end + 1));
                 let g = &mut self.groups[id];
                 // `column` is still the end of the previous line if this brace starts a new one.
                 let column = if gap >= Gap::Line && g.brace == Some(i) {
@@ -973,8 +1164,9 @@ impl<'a> Layout<'a> {
                     {
                         end += 1
                     }
+                    let comma = usize::from(if g.list { after } else { comma });
                     if forced
-                        || column + (widths[end] - widths[i]) > opts.width
+                        || column + (widths[end] - widths[i]) + comma > opts.width
                         || g.list && lines[inside] != lines[end]
                     {
                         ends[g.end] += steps;
@@ -1024,8 +1216,17 @@ impl<'a> Layout<'a> {
                 out.push_str(t.text);
             }
             column += widths[i + 1] - widths[i] - spaces[i];
+            column += usize::from(t.trailing.is_some());
         }
         out
+    }
+
+    /// Whether this is a comma after the last item of a list that is broken.
+    fn breaks(&self, t: &Token) -> bool {
+        t.trailing.is_some_and(|list| match list {
+            List::Expanded => true,
+            List::Group(id) => self.groups[id].split == Some(true),
+        })
     }
 }
 
@@ -1487,11 +1688,11 @@ mod tests {
             ),
             (
                 "items.Select(x=>new Item{Id=x.Id,Name=x.Name});",
-                "items.Select(x => new Item\n{\n    Id = x.Id,\n    Name = x.Name\n});",
+                "items.Select(x => new Item\n{\n    Id = x.Id,\n    Name = x.Name,\n});",
             ),
             (
                 "items.Select(x=>new(){Id=x.Id,Name=x.LongName});",
-                "items.Select(x => new()\n{\n    Id = x.Id,\n    Name = x.LongName\n});",
+                "items.Select(x => new()\n{\n    Id = x.Id,\n    Name = x.LongName,\n});",
             ),
             (
                 "services.Configure(configure:o=>{F();});",
@@ -1642,7 +1843,7 @@ mod tests {
                     ..Options::default()
                 }
             ),
-            "x = o switch\n{\n    { A: > 1, B: true } => 1,\n    { C: 2 } when y => 2,\n    _ => 0\n};"
+            "x = o switch\n{\n    { A: > 1, B: true } => 1,\n    { C: 2 } when y => 2,\n    _ => 0,\n};"
         );
     }
 
@@ -1671,7 +1872,7 @@ mod tests {
         };
         assert_eq!(
             stable("var p=new Person{Name=firstName,Age=currentAge};", &o),
-            "var p = new Person\n{\n    Name = firstName,\n    Age = currentAge\n};"
+            "var p = new Person\n{\n    Name = firstName,\n    Age = currentAge,\n};"
         );
     }
 
@@ -1764,7 +1965,7 @@ mod tests {
     fn comments_stay_behind_their_item() {
         let o = Options::default();
         for src in [
-            "var a = new X\n{\n    A = 7200, // 2 hours\n    // own\n    B = 1, /* b */\n    C = 3 // c\n};",
+            "var a = new X\n{\n    A = 7200, // 2 hours\n    // own\n    B = 1, /* b */\n    C = 3, // c\n};",
             "switch (x)\n{\n    case 1: // one\n        break;\n    default: /* rest */\n        break;\n}",
             "F( // why\n    1, // first\n    2\n);",
             "var a = new X\n{ // none\n};",
@@ -1774,6 +1975,149 @@ mod tests {
         ] {
             assert_eq!(stable(src, &o), src);
         }
+    }
+
+    #[test]
+    fn trailing_commas() {
+        let narrow = Options {
+            width: 30,
+            ..Options::default()
+        };
+        for (src, expected) in [
+            // Broken lists get one, before a comment.
+            (
+                "enum E { A, B /* b */ }",
+                "enum E\n{\n    A,\n    B, /* b */\n}",
+            ),
+            (
+                "var a = new X { First = 1, Second = 2 // two\n};",
+                "var a = new X\n{\n    First = 1,\n    Second = 2, // two\n};",
+            ),
+            (
+                "int[] a = [first, second, third];",
+                "int[] a = [\n    first,\n    second,\n    third,\n];",
+            ),
+            (
+                "var b = a with { X = first, Y = second };",
+                "var b = a with\n{\n    X = first,\n    Y = second,\n};",
+            ),
+            (
+                "var b = new { firstName, lastName };",
+                "var b = new\n{\n    firstName,\n    lastName,\n};",
+            ),
+            // On one line there is none.
+            (
+                "var b = new[] { 1, /* c */ };",
+                "var b = new[] { 1 /* c */ };",
+            ),
+            ("int[] b = [1, 2,];", "int[] b = [1, 2];"),
+            ("int[] b = [];", "int[] b = [];"),
+            ("enum E { }", "enum E\n{\n}"),
+            ("enum E { /* none */ }", "enum E\n{\n    /* none */\n}"),
+            // The comma counts: the call fits without it.
+            (
+                "var a = new X { Abc = Call(first, last123) };",
+                "var a = new X\n{\n    Abc = Call(\n        first,\n        last123\n    ),\n};",
+            ),
+            (
+                "var a = new Map { { firstKey, new[] { 1, 2 } } };",
+                "var a = new Map\n{\n    {\n        firstKey,\n        new[] { 1, 2 }\n    },\n};",
+            ),
+            // Never where C# does not allow or nobody writes it.
+            (
+                "Call(firstArgument, second1234);",
+                "Call(\n    firstArgument,\n    second1234\n);",
+            ),
+            (
+                "enum E\n{\n    A,\n#if X\n    B\n#endif\n}",
+                "enum E\n{\n    A,\n    #if X\n    B\n    #endif\n}",
+            ),
+            (
+                "var a = new X\n{\n    A = 1,\n    // indentforge-ignore-start\n    B  = 2\n    // indentforge-ignore-end\n};",
+                "var a = new X\n{\n    A = 1,\n    // indentforge-ignore-start\n    B  = 2\n    // indentforge-ignore-end\n};",
+            ),
+        ] {
+            assert_eq!(stable(src, &narrow), expected);
+        }
+        let off = Options {
+            trailing_commas: false,
+            ..Options::default()
+        };
+        for src in ["var b = new[] { 1, 2, };", "enum E\n{\n    A,\n    B\n}"] {
+            assert_eq!(stable(src, &off), src);
+        }
+        // An empty list with a comma is an error, so the check may not accept one.
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
+            .unwrap();
+        let mut same = |a: &str, b: &str| {
+            let (x, y) = (
+                parser.parse(a, None).unwrap(),
+                parser.parse(b, None).unwrap(),
+            );
+            unchanged(x.root_node(), y.root_node(), a, b, true)
+        };
+        assert!(same("enum E { A }", "enum E { A, }"));
+        assert!(!same("enum E { }", "enum E { , }"));
+        assert!(!same(
+            "var a = new M { { 1, 2 } };",
+            "var a = new M { { 1, 2, } };"
+        ));
+        assert!(!same("enum E { A, B }", "enum E { A, }"));
+    }
+
+    #[test]
+    fn modifiers() {
+        let o = Options::default();
+        for (src, expected) in [
+            ("static public int A;", "public static int A;"),
+            (
+                "async protected override Task M() { }",
+                "protected override async Task M()\n{\n}",
+            ),
+            (
+                "required public string A { get; set; }",
+                "public required string A { get; set; }",
+            ),
+            ("sealed partial class A;", "sealed partial class A;"),
+            (
+                "static /* why */ public int A;",
+                "static /* why */ public int A;",
+            ),
+            ("public const int A = 1;", "public const int A = 1;"),
+            (
+                "readonly public ref partial struct A;",
+                "public readonly ref partial struct A;",
+            ),
+        ] {
+            assert_eq!(block(src, &o, 0, true).unwrap(), expected,);
+        }
+        let ignored = "// indentforge-ignore\nstatic public int A;";
+        assert_eq!(stable(ignored, &o), ignored);
+        let order = |words: &str| Options {
+            modifier_order: words.into(),
+            ..Options::default()
+        };
+        assert_eq!(
+            stable("public static int A;", &order("static,public")),
+            "static public int A;"
+        );
+        // `file` is not in the list.
+        let src = "static file class A;";
+        assert_eq!(stable(src, &order("public,static")), src);
+    }
+
+    #[test]
+    fn blank_lines_around_members() {
+        let src = "class C\n{\n    int a;\n    int b;\n    /// <summary>B</summary>\n    int B { get; }\n    [X] int D { get; }\n    int E { get { return 1; } }\n    int F { get; }\n    int G { get; }\n}\n\nenum E\n{\n    A,\n    /// <summary>B</summary>\n    B,\n    [X]\n    C,\n}";
+        let expected = "class C\n{\n    int a;\n    int b;\n\n    /// <summary>B</summary>\n    int B { get; }\n\n    [X]\n    int D { get; }\n\n    int E\n    {\n        get\n        {\n            return 1;\n        }\n    }\n\n    int F { get; }\n    int G { get; }\n}\n\nenum E\n{\n    A,\n\n    /// <summary>B</summary>\n    B,\n    [X]\n    C,\n}";
+        assert_eq!(stable(src, &Options::default()), expected);
+        let off = Options {
+            separate_members: false,
+            ..Options::default()
+        };
+        assert!(stable(src, &off).contains("int b;\n    /// <summary>"));
     }
 
     #[test]

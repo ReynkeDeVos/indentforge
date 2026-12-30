@@ -4,6 +4,35 @@ use crate::inline_ignore::{Directive, InlineIgnore, directive};
 use std::ops::Range;
 use tree_sitter::Node;
 
+/// The order of `@using` lines, each with whether a blank line belongs before it. None if one of
+/// them is more than a directive.
+pub fn order(lines: &[&str], opts: &Options) -> Option<Vec<(usize, bool)>> {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
+        .ok()?;
+    let mut keys = Vec::with_capacity(lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        let code = format!("{};", line.trim_start_matches('@').trim_end_matches(';'));
+        let tree = parser.parse(&code, None)?;
+        let node = tree.root_node().child(0)?;
+        if tree.root_node().has_error()
+            || tree.root_node().child_count() > 1
+            || node.kind() != "using_directive"
+        {
+            return None;
+        }
+        keys.push((key(&code, node, opts), i));
+    }
+    keys.sort();
+    let mut order = vec![];
+    for (j, (key, i)) in keys.iter().enumerate() {
+        let new = opts.separate_usings && j > 0 && !keys[j - 1].0.same_group(key);
+        order.push((*i, new));
+    }
+    Some(order)
+}
+
 pub fn sort(src: &str, root: Node, opts: &Options) -> Result<String, String> {
     let mut edits = Vec::new();
     visit(src, root, opts, &mut edits)?;
@@ -180,48 +209,54 @@ fn blocks(
 fn key(src: &str, node: Node, opts: &Options) -> Key {
     let mut words = Vec::new();
     tokens(src, node, &mut words);
-    let mut words = &words[..];
-    let mut word = |word: &str| {
-        let found = words.first() == Some(&word);
-        words = &words[usize::from(found)..];
-        found
-    };
-    let scope = if word("extern") {
-        word("alias");
-        0
-    } else if word("global") {
-        1
-    } else {
-        2
-    };
-    word("using");
-    let is_static = word("static");
-    word("unsafe");
-    let (name, kind) = match words.iter().position(|word| *word == "=") {
-        Some(i) => (&words[..i], 2),
-        None => (words, u8::from(is_static)),
-    };
-    let name = name.strip_suffix(&[";"]).unwrap_or(name);
-    let parts: Vec<_> = name
-        .split(|word| matches!(*word, "." | "::"))
-        .map(|part| {
-            let names = part.iter().map(|word| word.trim_start_matches('@'));
-            names.collect::<String>()
-        })
-        .collect();
-    Key {
-        scope,
-        kind,
-        other: opts.system_usings_first && scope > 0 && parts[0] != "System",
-        parts: parts
-            .iter()
+    Key::new(&words, opts)
+}
+
+impl Key {
+    fn new(words: &[&str], opts: &Options) -> Self {
+        let mut words = words;
+        let mut word = |word: &str| {
+            let found = words.first() == Some(&word);
+            words = &words[usize::from(found)..];
+            found
+        };
+        let scope = if word("extern") {
+            word("alias");
+            0
+        } else if word("global") {
+            1
+        } else {
+            2
+        };
+        word("using");
+        let is_static = word("static");
+        word("unsafe");
+        let (name, kind) = match words.iter().position(|word| *word == "=") {
+            Some(i) => (&words[..i], 2),
+            None => (words, u8::from(is_static)),
+        };
+        let name = name.strip_suffix(&[";"]).unwrap_or(name);
+        let parts: Vec<_> = name
+            .split(|word| matches!(*word, "." | "::"))
             .map(|part| {
-                (
-                    part.to_lowercase().replace('_', " "),
-                    part.chars().map(char::is_uppercase).collect(),
-                )
+                let names = part.iter().map(|word| word.trim_start_matches('@'));
+                names.collect::<String>()
             })
-            .collect(),
+            .collect();
+        Key {
+            scope,
+            kind,
+            other: opts.system_usings_first && scope > 0 && parts[0] != "System",
+            parts: parts
+                .iter()
+                .map(|part| {
+                    (
+                        part.to_lowercase().replace('_', " "),
+                        part.chars().map(char::is_uppercase).collect(),
+                    )
+                })
+                .collect(),
+        }
     }
 }
 

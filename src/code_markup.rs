@@ -23,7 +23,11 @@ pub fn format(src: &str, opts: &Options, place: Place) -> Option<String> {
     };
     let out = attempt(src, opts, keep)?;
     if !crate::same_text(src, &out) {
-        return None;
+        // Commas and modifiers can differ. The C# is checked on its own.
+        let plain = attempt(src, &opts.whitespace_only()?, keep)?;
+        if !crate::same_text(src, &plain) {
+            return None;
+        }
     }
     if place.keep || !razor::has_embedded(src) {
         return Some(out);

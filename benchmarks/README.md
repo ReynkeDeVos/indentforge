@@ -21,6 +21,8 @@ Of the [previous 23 errors](remaining.md), 17 files went through formatting, inc
 
 The [.NET 10 validator](validate/Program.cs) compared 13,933 changed C# files. Roslyn found zero differences in ordered node kinds, token kinds, token text or missing flags. This skips trivia such as comments and inactive preprocessor regions. The validator reads text, ignoring BOM-only differences.
 
+Since 0.5.0, Indentforge also sorts `using` lines and modifiers and adds or removes the comma after the last item of a list. The validator accepts exactly these changes and compares all comments too. It found no other difference in 30,838 changed C# files from the [ten projects](projects.txt).
+
 Across 4,250 changed Razor files, the standalone Razor SDK parser reported a different set of error IDs with multiplicities for [Interop.razor](https://github.com/dotnet/aspnetcore/blob/e57b0c26a1815ead6927d904ebd37e92961a6a5d/src/Components/Testing/testassets/NativeAotTestApp/Components/Pages/Interop.razor). This parser runs without project imports or tag helpers and reported errors in both versions. Both versions compiled cleanly in a minimal .NET 10 Razor project with supporting types. We did not build the three full applications or compare rendered pages. Stable output alone cannot establish semantic equivalence.
 
 We also expanded the 16 template inputs before and after formatting using `dotnet new` with a temporary template manifest and four sets of Boolean flags. All 52 JSON comparisons matched after parsing without comments. All 12 Razor comparisons matched after removing whitespace. These checks cover sample combinations and cannot detect changes in whitespace-sensitive Razor output.
