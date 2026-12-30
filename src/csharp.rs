@@ -600,8 +600,9 @@ impl<'a> Layout<'a> {
             end: start + text.len(),
         };
         if let Some(prev) = self.tokens.iter().rfind(|t| t.trailing.is_none()) {
-            let between = &self.src[prev.end..start];
-            t.gap = gap(prev, &t, between, self.opts);
+            // The line breaks around a comma that may go away do not count twice.
+            let end = self.tokens.last().map_or(prev.end, |last| last.end);
+            t.gap = gap(prev, &t, &self.src[end..start], self.opts);
         }
         t
     }
@@ -646,10 +647,11 @@ impl<'a> Layout<'a> {
     fn sort_modifiers(&mut self, n: Node<'a>) {
         let rank = |n: Node| {
             let word = &self.src[n.byte_range()];
-            match self.opts.modifier_order.split(',').position(|w| w == word) {
-                None if matches!(word, "partial" | "const" | "fixed") => Some(usize::MAX),
-                rank => rank,
+            if matches!(word, "partial" | "const" | "fixed") {
+                return Some(usize::MAX);
             }
+            let mut order = self.opts.modifier_order.split(',');
+            order.position(|w| w == word)
         };
         let nodes: Vec<_> = n.children(&mut n.walk()).collect();
         let mut moved = vec![];
@@ -1001,10 +1003,10 @@ impl<'a> Layout<'a> {
                             )));
                 let separate = self.opts.separate_members
                     && if kind == "enum_member_declaration_list" {
-                        previous == "," && k == "documentation_comment" && before.contains('\n')
+                        previous == "," && k == "documentation_comment"
                     } else {
                         previous.ends_with("_declaration")
-                            && (k == "documentation_comment" && before.contains('\n')
+                            && (k == "documentation_comment"
                                 || k.ends_with("_declaration")
                                     && (previous_tall
                                         || tall
@@ -2059,6 +2061,10 @@ mod tests {
             ..Options::default()
         };
         for (src, expected) in [
+            (
+                "var a = new[] { 1 // c\n, };",
+                "var a = new[]\n{\n    1 // c\n    ,\n};",
+            ),
             // Broken lists get one, before a comment.
             (
                 "enum E { A, B /* b */ }",
@@ -2178,6 +2184,9 @@ mod tests {
             stable("public static int A;", &order("static,public")),
             "static public int A;"
         );
+        // These have to stay last in every order.
+        let src = "public static partial class A;\npublic new const int B = 1;";
+        assert_eq!(stable(src, &order("partial,const,public,static,new")), src);
         // `file` is not in the list.
         let src = "static file class A;";
         assert_eq!(stable(src, &order("public,static")), src);
@@ -2188,6 +2197,18 @@ mod tests {
         let src = "class C\n{\n    int a;\n    int b;\n    /// <summary>B</summary>\n    int B { get; }\n    [X] int D { get; }\n    int E { get { return 1; } }\n    int F { get; }\n    int G { get; }\n}\n\nenum E\n{\n    A,\n    /// <summary>B</summary>\n    B,\n    [X]\n    C,\n}";
         let expected = "class C\n{\n    int a;\n    int b;\n\n    /// <summary>B</summary>\n    int B { get; }\n\n    [X]\n    int D { get; }\n\n    int E\n    {\n        get\n        {\n            return 1;\n        }\n    }\n\n    int F { get; }\n    int G { get; }\n}\n\nenum E\n{\n    A,\n\n    /// <summary>B</summary>\n    B,\n    [X]\n    C,\n}";
         assert_eq!(stable(src, &Options::default()), expected);
+        for (src, expected) in [
+            (
+                "class C { int a; /// b\nint b; }",
+                "class C\n{\n    int a;\n\n    /// b\n    int b;\n}",
+            ),
+            (
+                "enum E { A, /// b\nB }",
+                "enum E\n{\n    A,\n\n    /// b\n    B,\n}",
+            ),
+        ] {
+            assert_eq!(stable(src, &Options::default()), expected);
+        }
         let off = Options {
             separate_members: false,
             ..Options::default()

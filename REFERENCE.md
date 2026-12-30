@@ -213,7 +213,7 @@ var settings = new Settings
 };
 ```
 
-**Members** with attributes, with a documentation comment or with a body over several lines have a blank line around them. In enums, only documentation comments count. With `false`, your own blank lines decide, except between methods and between members of different kinds.
+**Members** with attributes or a documentation comment have a blank line before them. Members with a body over several lines have one before and after them. In enums, only documentation comments count. With `false`, your own blank lines decide, except between methods and between members of different kinds.
 
 ### Unused `using` lines
 

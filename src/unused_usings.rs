@@ -29,7 +29,11 @@ pub fn remove(
     };
     let candidates: Vec<_> = files
         .par_iter()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "cs") && wanted(path, ""))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("cs"))
+                && wanted(path, "")
+        })
         .collect();
     let mut sources = Vec::new();
     for path in candidates {
@@ -100,19 +104,22 @@ pub fn remove(
 
 /// Lines that one build cannot prove unused: another configuration or another file may need them.
 fn unclear(source: &str) -> Option<&'static str> {
-    source.lines().find_map(|line| {
+    let condition = |line: &str| {
         let line = line.trim_start_matches('\u{feff}').trim_start();
-        if line
-            .strip_prefix('#')
+        line.strip_prefix('#')
             .is_some_and(|rest| rest.trim_start().starts_with("if"))
-        {
-            Some("#if")
-        } else if line.starts_with("global using ") {
-            Some("global using")
-        } else {
-            None
-        }
-    })
+    };
+    let words = || source.trim_start_matches('\u{feff}').split_whitespace();
+    if source.lines().any(condition) {
+        Some("#if")
+    } else if words()
+        .zip(words().skip(1))
+        .any(|pair| pair == ("global", "using"))
+    {
+        Some("global using")
+    } else {
+        None
+    }
 }
 
 /// The deepest directory that contains every path.

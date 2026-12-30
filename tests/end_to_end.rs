@@ -842,7 +842,7 @@ fn remove_unused_usings() {
         ("src/App/App.csproj", "<Project />\n"),
         ("src/App/Sub/A.cs", "using   System;\n"),
         ("src/App/If.cs", "using   System;\n# if DEBUG\n#endif\n"),
-        ("src/App/Global.cs", "global using System;\n"),
+        ("src/App/Global.cs", "global  using System;\n"),
         ("src/App/Skipped.cs", "using   System;\n"),
         ("src/Lib/B.cs", "using   System;\n"),
         (".indentforgeignore", "Skipped.cs\n"),
@@ -1567,6 +1567,13 @@ fn conditional_templates_keep_branch_boundaries_and_validate_every_view() {
     assert!(out.contains("<Router\n    AppAssembly=\"a\""));
     assert!(out.contains("##endif*@\n    <Found />\n</Router>"));
     assert_eq!(format(&router, &out, Some(32)).unwrap(), out);
+    // The lines of a template keep their order.
+    let config = "root=true\n[*]\nindentforge_sort_imports=true\n";
+    fs::write(root.join(".editorconfig"), config).unwrap();
+    let script = "<script type=\"module\">\nimport z from \"z\";\nimport a from \"a\";\n</script>";
+    let out = format(&router, &input.replace("<Found />", script), None).unwrap();
+    assert!(out.contains("from \"z\";\n        import a"));
+    fs::remove_file(root.join(".editorconfig")).unwrap();
     // A template between `}` and `else` is not a comment.
     let page = "@foreach (var a in b)\n{\n    if (a)\n    {\n        <p>x</p>\n    }\n@*#if (Auth)\n    else if (c)\n    {\n        <p>y</p>\n    }\n##endif*@\n    else\n    {\n        <p>z</p>\n    }\n}\n";
     assert_eq!(format(&router, page, None).unwrap(), page);

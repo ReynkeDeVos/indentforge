@@ -115,9 +115,15 @@ pub(crate) const MODIFIERS: &str = "public,private,protected,internal,file,stati
 impl Options {
     /// Changes nothing but whitespace. None if these options already do that.
     pub(crate) fn whitespace_only(&self) -> Option<Self> {
-        let more = self.sort_usings || self.trailing_commas || !self.modifier_order.is_empty();
+        let more = self.sort_usings
+            || self.sort_imports
+            || self.sort_named_imports_exports
+            || self.trailing_commas
+            || !self.modifier_order.is_empty();
         more.then(|| Self {
             sort_usings: false,
+            sort_imports: false,
+            sort_named_imports_exports: false,
             trailing_commas: false,
             modifier_order: String::new(),
             ..self.clone()
