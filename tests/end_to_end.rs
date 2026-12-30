@@ -886,9 +886,21 @@ fn remove_unused_usings() {
     let lib = format!("{root} {root}/All.slnx\nsrc/Lib/B.cs\n");
     let choice = "--remove-unused-usings=All.slnx";
     assert_eq!(run(&[choice, "src/Lib"], "0"), (Some(0), lib));
+    // The setting does the same for its files, but not for --write or check.
+    let config = "root=true\n[*]\nindentforge_remove_unused_usings=true\n";
+    fs::write(format!("{root}/src/App/.editorconfig"), config).unwrap();
+    let expected = format!("{root}/src/App {root}/src/App/App.csproj\nSub/A.cs\n");
+    assert_eq!(run(&["src"], "0"), (Some(0), expected));
     fs::write(format!("{root}/Other.sln"), "").unwrap();
     assert_eq!(run(&["--remove-unused-usings", "src/Lib"], "0").0, Some(2));
     fs::remove_file(&log).unwrap();
+    assert_eq!(run(&["src", "--check"], "0"), (Some(0), String::new()));
+    let write = indentforge()
+        .args(["--write", "src"])
+        .current_dir(dir.path())
+        .status();
+    assert!(write.unwrap().success() && !log.exists());
+    fs::remove_file(format!("{root}/src/App/.editorconfig")).unwrap();
     assert_eq!(run(&["src"], "0"), (Some(0), String::new()));
 }
 

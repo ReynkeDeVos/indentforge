@@ -221,7 +221,16 @@ var settings = new Settings
 indentforge format --remove-unused-usings .
 ```
 
-This removes unused `using` lines from C# files and then formats as usual. Only the compiler knows which lines a project needs, so this step runs `dotnet format style` with the rule [IDE0005](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/ide0005). It needs the .NET SDK and takes seconds to minutes, because it restores and loads the project. That is why there is no setting for it, and why editors and `check` never do it.
+This removes unused `using` lines from C# files and then formats as usual. Only the compiler knows which lines a project needs, so this step runs `dotnet format style` with the rule [IDE0005](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/ide0005). It needs the .NET SDK and takes seconds to minutes, because it restores and loads the project.
+
+To do this on every `indentforge format`, add the setting. It is off by default.
+
+```ini
+[*.cs]
+indentforge_remove_unused_usings = true
+```
+
+Editors, `--write`, `check` and `diff` never remove these lines, so that they stay fast. To make a pull request fail on them, turn on [IDE0005 in the build](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/ide0005).
 
 - **The project has to build.** A line whose namespace is missing counts as unused.
 - Indentforge uses the nearest solution or project above your files. If there are several, choose one with `--remove-unused-usings=App.slnx`.
@@ -385,7 +394,7 @@ Pin the version in your project so that every developer, editor and pipeline giv
 +);
 ```
 
-**New and off by default:** [`--remove-unused-usings`](#unused-using-lines) for C# and [`indentforge_sort_imports`](#javascript-and-typescript) for JavaScript and TypeScript.
+**New and off by default:** [`indentforge_remove_unused_usings`](#unused-using-lines), also as `--remove-unused-usings`, for C# and [`indentforge_sort_imports`](#javascript-and-typescript) for JavaScript and TypeScript.
 
 **Razor:** the C# in `@inject`, `@attribute`, `@model`, `@inherits`, `@implements` and `@typeparam` is formatted.
 

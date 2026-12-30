@@ -517,6 +517,7 @@ fn process(
 
 fn run(mut args: Cli) -> Result<u8> {
     let start = std::time::Instant::now();
+    let mut removal = None;
     if let Some(cmd) = args.command.take() {
         ensure!(
             args.paths.is_empty()
@@ -533,10 +534,8 @@ fn run(mut args: Cli) -> Result<u8> {
                 diff,
                 remove_unused_usings,
             } => {
-                if let Some(project) = remove_unused_usings {
-                    let files = files(&paths, false)?;
-                    unused_usings::remove(&files, project.as_deref(), args.verbose)?;
-                }
+                // Not for --write, which editors run on every save.
+                removal = (!check && !diff).then_some(remove_unused_usings);
                 args.paths = paths;
                 args.write = !check && !diff;
                 args.check = check;
@@ -636,6 +635,9 @@ fn run(mut args: Cli) -> Result<u8> {
         return Ok(0);
     }
     let configs = indentforge::ConfigCache::default();
+    if let Some(request) = removal {
+        unused_usings::remove(&paths, request, &configs, args.verbose)?;
+    }
     let format_one = |path: &PathBuf| {
         process(
             path,

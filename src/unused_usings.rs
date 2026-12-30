@@ -1,6 +1,7 @@
 //! Removes unused `using` lines with `dotnet format`. Only the compiler knows which lines a project
 //! needs, so this is the one step that loads the project instead of reading single files.
 use anyhow::{Context, Result, bail, ensure};
+use rayon::prelude::*;
 use std::{
     fs,
     io::{self, Write},
@@ -12,14 +13,34 @@ use std::{
 /// A project's own `.editorconfig` still wins over this global one.
 const RULE: &str = "is_global = true\ndotnet_diagnostic.IDE0005.severity = warning\n";
 
-pub fn remove(files: &[PathBuf], workspace: Option<&Path>, verbose: bool) -> Result<()> {
+/// `request` is the command line option with its project. Without it, each file's setting decides.
+pub fn remove(
+    files: &[PathBuf],
+    request: Option<Option<PathBuf>>,
+    configs: &indentforge::ConfigCache,
+    verbose: bool,
+) -> Result<()> {
+    let wanted = |path: &Path, source: &str| {
+        // Formatting reports the errors. None is a generated file.
+        matches!(
+            indentforge::settings(path, source, None, configs),
+            Ok(Some(settings)) if request.is_some() || settings.remove_unused_usings
+        )
+    };
+    let candidates: Vec<_> = files
+        .par_iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "cs") && wanted(path, ""))
+        .collect();
     let mut sources = Vec::new();
-    for path in files {
-        if path.extension().is_none_or(|ext| ext != "cs") {
+    for path in candidates {
+        let bytes = fs::read(path).with_context(|| path.display().to_string())?;
+        let Ok(source) = indentforge::decode(&bytes) else {
+            continue;
+        };
+        if !wanted(path, &source) {
             continue;
         }
-        let bytes = fs::read(path).with_context(|| path.display().to_string())?;
-        if let Some(reason) = unclear(&indentforge::decode(&bytes)?) {
+        if let Some(reason) = unclear(&source) {
             if verbose {
                 eprintln!("Kept the using lines of {} ({reason})", path.display());
             }
@@ -30,8 +51,8 @@ pub fn remove(files: &[PathBuf], workspace: Option<&Path>, verbose: bool) -> Res
     if sources.is_empty() {
         return Ok(());
     }
-    let workspace = match workspace {
-        Some(path) => indentforge::absolute(path)?,
+    let workspace = match request.flatten() {
+        Some(path) => indentforge::absolute(&path)?,
         None => find(shared(&sources)?)?,
     };
     // dotnet only accepts paths relative to its working directory.
@@ -66,7 +87,7 @@ pub fn remove(files: &[PathBuf], workspace: Option<&Path>, verbose: bool) -> Res
         .stdin(Stdio::piped())
         .stdout(io::stderr())
         .spawn()
-        .context("cannot start dotnet, --remove-unused-usings needs the .NET SDK")?;
+        .context("cannot start dotnet, removing unused usings needs the .NET SDK")?;
     let sent = child.stdin.take().unwrap().write_all(include.as_bytes());
     let status = child.wait()?;
     ensure!(

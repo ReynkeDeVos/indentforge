@@ -16,6 +16,8 @@ pub struct Settings {
     pub final_newline: bool,
     /// Set with `generated_code = true`. The file stays as it is.
     pub generated_code: bool,
+    /// `format` runs `dotnet format` on C# files first.
+    pub remove_unused_usings: bool,
 }
 
 impl Settings {
@@ -179,6 +181,7 @@ impl Settings {
             bom,
             final_newline: flag("insert_final_newline", true),
             generated_code: flag("generated_code", false),
+            remove_unused_usings: flag("indentforge_remove_unused_usings", false),
         })
     }
 }
