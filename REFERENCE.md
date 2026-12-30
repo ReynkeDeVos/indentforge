@@ -337,13 +337,13 @@ This is an early release. Unsupported or incomplete syntax can fail formatting. 
 
 A formatter update should never surprise you with a large diff. Indentforge follows these rules from 0.3.0 on.
 
-- **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The exceptions are fixes for output that was broken, and 0.4.2, which [changes several defaults](#042-not-released-yet).
+- **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The exceptions are fixes for output that was broken, and 0.4.2, which [changes several defaults](#042).
 - **Minor releases**, such as 0.4.0, may change the layout. The release notes show each change with an example.
 - **From 1.0 on**, the layout changes at most once a year.
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
 
-### 0.4.2 (not released yet)
+### 0.4.2
 
 **This release changes the layout, although it is a patch release.** Update it in a pull request of its own that only formats.
 
