@@ -10,6 +10,7 @@ indentforge Pages/Counter.razor             # print the result
 indentforge diff .                          # preview changes
 indentforge format .                        # format in place
 indentforge check .                         # verify in CI
+indentforge format --remove-unused-usings . # also remove unused C# using lines
 indentforge list-files .                    # inspect the scan
 indentforge print-config Pages/Counter.razor # resolved options as JSON
 indentforge init                            # create a new .editorconfig
@@ -122,7 +123,7 @@ The preferred width is 100 columns. Long calls and component attributes break ac
 | YAML and YML | Two spaces by default, even with a global tab preference. The formatter checks parsed values, tags, aliases and structure before writing. A final literal or folded block keeps the original trailing line breaks. |
 | HTML, CSS, SCSS, JS, TS, JSON and JSONC | Two spaces and LF. JavaScript and TypeScript prefer double quotes, semicolons, parentheses on arrow parameters and trailing commas in multiline lists. Common .NET appsettings files allow JSON comments. |
 
-A long chain breaks before each call. Properties before the first call stay with their object, and a lambda with a body in braces stays on the line of its call when it is the only argument.
+A long chain breaks before each call. Properties before the first call stay with their object. A lambda starts on the line of its call if it is the last argument and the only function in the list.
 
 ```csharp
 var names = _db.Orders
@@ -136,6 +137,10 @@ builder.Services
     {
         options.JsonSerializerOptions.PropertyNamingPolicy = null;
     });
+
+app.MapGet("/orders/{id}", async (int id, OrderContext db) =>
+    await db.Orders.FindAsync(id) is { } order ? Results.Ok(order) : Results.NotFound()
+);
 ```
 
 The defaults follow [CSharpier](https://csharpier.com/docs/Configuration) and [Oxfmt](https://oxc.rs/docs/guide/usage/formatter/config-file-reference). Output can differ. The C# and Razor printers use Tree-sitter, XML uses roxmltree, YAML uses pretty_yaml and saphyr-parser, and the web printers use dprint, Malva and markup_fmt. See the [extension list](src/lib.rs) and [editor setup](editors/README.md).
@@ -194,7 +199,7 @@ indentforge_separate_members = false
 - `dotnet_separate_import_directive_groups = true` puts a blank line between groups. Without it, blank lines between `using` lines are removed.
 - A comment directly above a line moves with it. A comment above the first line stays at the top. Lines never move across `#if`, `#region` or a comment with a blank line below it.
 - `@using` lines in Razor files follow the same order. They never move across a comment or another directive.
-- Unused lines stay. Finding them needs the whole project, which `dotnet format style` loads.
+- Unused lines stay unless you [ask to remove them](#unused-using-lines).
 
 **Modifiers** follow `csharp_preferred_modifier_order`, or the default of .NET without it: `static public` becomes `public static`. A declaration with a modifier that is missing in your list stays as it is.
 
@@ -210,16 +215,53 @@ var settings = new Settings
 
 **Members** with attributes, with a documentation comment or with a body over several lines have a blank line around them. In enums, only documentation comments count. With `false`, your own blank lines decide, except between methods and between members of different kinds.
 
+### Unused `using` lines
+
+```sh
+indentforge format --remove-unused-usings .
+```
+
+This removes unused `using` lines from C# files and then formats as usual. Only the compiler knows which lines a project needs, so this step runs `dotnet format style` with the rule [IDE0005](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/ide0005). It needs the .NET SDK and takes seconds to minutes, because it restores and loads the project. That is why there is no setting for it, and why editors and `check` never do it.
+
+- **The project has to build.** A line whose namespace is missing counts as unused.
+- Indentforge uses the nearest solution or project above your files. If there are several, choose one with `--remove-unused-usings=App.slnx`.
+- Files with `#if` and files with `global using` keep all their lines, because another configuration or another file can need them.
+- Ignored and generated files stay as they are, and so does `@using` in Razor files.
+
 ### JavaScript and TypeScript
 
-Imports and exports keep their order, because an import can run code. To alphabetize the names inside braces, add this.
+Imports and exports keep their order, because an import can run code. Two settings change that.
 
 ```ini
 [*.{js,mjs,cjs,ts,mts,cts}]
+indentforge_sort_imports = true
 indentforge_sort_named_imports_exports = true
 ```
 
-This changes `import { z, a }` to `import { a, z }` and sorts named exports the same way. Module declarations stay in place to preserve side effects.
+**`indentforge_sort_imports`** gives the same order as [`sortImports` in Oxfmt](https://oxc.rs/docs/guide/usage/formatter/sorting) with its default settings:
+
+1. Built-in modules such as `node:fs`
+2. Packages
+3. Your own aliases: `@/`, `~/` and `#`
+4. Relative paths
+5. Style sheets
+
+```ts
+import fs from "node:fs";
+
+import { ref } from "vue";
+
+import { api } from "@/api";
+
+import { format } from "./format";
+```
+
+- A blank line separates the groups. Upper and lower case make no difference, and `x9` comes before `x10`.
+- An import without names, such as `import "./setup"`, keeps its position in the list.
+- A comment directly above an import moves with it, also a license at the top of the file. Leave a blank line below the license to keep it there.
+- Imports never move across other code or an import with `// dprint-ignore`.
+
+**`indentforge_sort_named_imports_exports`** changes `import { z, a }` to `import { a, z }` and sorts named exports the same way.
 
 ## EditorConfig
 
@@ -286,13 +328,15 @@ This is an early release. Unsupported or incomplete syntax can fail formatting. 
 
 A formatter update should never surprise you with a large diff. Indentforge follows these rules from 0.3.0 on.
 
-- **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The only exception is a fix for output that was broken.
+- **Patch releases**, such as 0.3.1, never change the layout of files that are already formatted. The exceptions are fixes for output that was broken, and 0.4.2, which [changes several defaults](#042-not-released-yet).
 - **Minor releases**, such as 0.4.0, may change the layout. The release notes show each change with an example.
 - **From 1.0 on**, the layout changes at most once a year.
 
 Pin the version in your project so that every developer, editor and pipeline gives the same result.
 
-### 0.5.0 (not released yet)
+### 0.4.2 (not released yet)
+
+**This release changes the layout, although it is a patch release.** Update it in a pull request of its own that only formats.
 
 **`using` lines are sorted by default**, now also `@using` in Razor files. Before, this needed `indentforge_sort_usings = true`.
 
@@ -317,6 +361,31 @@ Pin the version in your project so that every developer, editor and pipeline giv
      };
  }
 ```
+
+**A lambda starts on the line of its call** if it is the last argument. Before, this needed a body in braces and no other argument.
+
+```diff
+-app.MapGet(
+-    "/orders",
+-    async (OrderContext db) =>
+-    {
+-        return await db.Orders.ToListAsync();
+-    }
+-);
++app.MapGet("/orders", async (OrderContext db) =>
++{
++    return await db.Orders.ToListAsync();
++});
+
+-var audio = profiles.Where(
+-    profile => profile.Type == CodecType.Audio && profile.ContainsAnyCodec(codec, container)
+-);
++var audio = profiles.Where(profile =>
++    profile.Type == CodecType.Audio && profile.ContainsAnyCodec(codec, container)
++);
+```
+
+**New and off by default:** [`--remove-unused-usings`](#unused-using-lines) for C# and [`indentforge_sort_imports`](#javascript-and-typescript) for JavaScript and TypeScript.
 
 **Razor:** the C# in `@inject`, `@attribute`, `@model`, `@inherits`, `@implements` and `@typeparam` is formatted.
 

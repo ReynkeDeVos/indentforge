@@ -34,7 +34,7 @@ dotnet new tool-manifest
 dotnet tool install Indentforge
 ```
 
-From now on, `dotnet tool restore` installs this exact version on every machine. It needs the .NET 10 SDK or later, also for projects that target an older .NET. Patch updates never change the layout, and [minor updates tell you what changed](../REFERENCE.md#versions-and-layout-changes).
+From now on, `dotnet tool restore` installs this exact version on every machine. It needs the .NET 10 SDK or later, also for projects that target an older .NET. Patch updates never change the layout, except for 0.4.2. [The release notes show every change](../REFERENCE.md#versions-and-layout-changes).
 
 ## 3. Turn off rules that disagree
 

@@ -417,7 +417,7 @@ fn editorconfig_values() {
         (
             "csharp_indent_labels = flush_left\nmax_line_length = 30",
             "Run(firstArgument, x => { retry: goto retry; });",
-            "Run(\n    firstArgument,\n    x =>\n    {\nretry:\n        goto retry;\n    }\n);\n",
+            "Run(firstArgument, x =>\n{\nretry:\n    goto retry;\n});\n",
         ),
         (
             "csharp_space_after_keywords_in_control_flow_statements = false\ncsharp_space_between_parentheses = expressions",
@@ -798,6 +798,98 @@ fn sort_named_bindings_without_reordering_modules() {
             "import { a, z } from \"z\";\nimport \"setup\";\nimport { b, d } from \"a\";\nexport { a, z };\n"
         );
     }
+}
+
+#[test]
+fn sort_imports_like_oxfmt() {
+    let dir = tempdir().unwrap();
+    let config = "root=true\n[*]\nindentforge_sort_imports=true\n";
+    fs::write(dir.path().join(".editorconfig"), config).unwrap();
+    let sorted = |name: &str, code: &str| {
+        let file = dir.path().join(name);
+        let result = format(&file, code, None).unwrap();
+        assert_eq!(format(&file, &result, None).unwrap(), result);
+        result
+    };
+    // The expected text is the output of Oxfmt 0.85 with `"sortImports": true`.
+    let code = "// header\n\nimport css from \"./a.css\";\n// about b\nimport { b } from \"../b\"; // why b\nimport \"setup\";\n// loose\n\nimport x10 from \"x10\";\nimport type { T } from \"@/types\";\nimport x9 from \"X9\";\nimport path from \"path\";\n// after\nrun();\nimport z from \"z\";\n// dprint-ignore\nimport   kept   from \"kept\";\nimport a from \"a\";\n";
+    let expected = "// header\n\nimport path from \"path\";\n\nimport x9 from \"X9\";\nimport \"setup\";\n// loose\nimport x10 from \"x10\";\n\nimport type { T } from \"@/types\";\n\n// about b\nimport { b } from \"../b\"; // why b\n\nimport css from \"./a.css\";\n// after\nrun();\nimport z from \"z\";\n// dprint-ignore\nimport   kept   from \"kept\";\nimport a from \"a\";\n";
+    assert_eq!(sorted("a.ts", code), expected);
+    let page =
+        "<script type=\"module\">\n    import b from \"b\";\n    import a from \"a\";\n</script>\n";
+    assert!(sorted("a.razor", page).contains("\"a\";\n    import b"));
+    // The order of names that stand for Razor says nothing.
+    let page = page.replace("from \"b\"", "from \"@B\"");
+    assert_eq!(sorted("a.razor", &page), page);
+}
+
+/// With a stand-in for the .NET SDK that writes down its input.
+#[cfg(unix)]
+#[test]
+fn remove_unused_usings() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let dotnet = root.join("bin/dotnet");
+    for folder in ["bin", "src/App/Sub", "src/Lib"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let script = "#!/bin/sh\necho \"$PWD $3\" > \"$LOG\"\ncat >> \"$LOG\"\ntest -s \"$CustomBeforeMicrosoftCommonTargets\" && exit \"$RESULT\"\n";
+    fs::write(&dotnet, script).unwrap();
+    fs::set_permissions(&dotnet, fs::Permissions::from_mode(0o755)).unwrap();
+    for (file, text) in [
+        ("All.slnx", "<Solution />\n"),
+        ("src/App/App.csproj", "<Project />\n"),
+        ("src/App/Sub/A.cs", "using   System;\n"),
+        ("src/App/If.cs", "using   System;\n# if DEBUG\n#endif\n"),
+        ("src/App/Global.cs", "global using System;\n"),
+        ("src/App/Skipped.cs", "using   System;\n"),
+        ("src/Lib/B.cs", "using   System;\n"),
+        (".indentforgeignore", "Skipped.cs\n"),
+    ] {
+        fs::write(root.join(file), text).unwrap();
+    }
+    let log = root.join("log");
+    let run = |args: &[&str], result: &str| {
+        let path = std::env::var("PATH").unwrap();
+        let output = indentforge()
+            .arg("format")
+            .args(args)
+            .current_dir(&root)
+            .env("PATH", format!("{}:{path}", root.join("bin").display()))
+            .env("LOG", &log)
+            .env("RESULT", result)
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            fs::read_to_string(&log).unwrap_or_default(),
+        )
+    };
+    let root = root.display();
+    let failed = run(&["--remove-unused-usings", "src"], "1");
+    assert_eq!(failed.0, Some(2));
+    let source = || fs::read_to_string(format!("{root}/src/App/Sub/A.cs")).unwrap();
+    assert_eq!(source(), "using   System;\n");
+    let expected = format!("{root} {root}/All.slnx\nsrc/App/Sub/A.cs\nsrc/Lib/B.cs\n");
+    assert_eq!(
+        run(&["--remove-unused-usings", "src"], "0"),
+        (Some(0), expected)
+    );
+    assert_eq!(source(), "using System;\n");
+    // The nearest project is enough, and it loads faster than the solution.
+    let expected = format!("{root}/src/App {root}/src/App/App.csproj\nSub/A.cs\n");
+    assert_eq!(
+        run(&["--remove-unused-usings", "src/App"], "0"),
+        (Some(0), expected)
+    );
+    let lib = format!("{root} {root}/All.slnx\nsrc/Lib/B.cs\n");
+    let choice = "--remove-unused-usings=All.slnx";
+    assert_eq!(run(&[choice, "src/Lib"], "0"), (Some(0), lib));
+    fs::write(format!("{root}/Other.sln"), "").unwrap();
+    assert_eq!(run(&["--remove-unused-usings", "src/Lib"], "0").0, Some(2));
+    fs::remove_file(&log).unwrap();
+    assert_eq!(run(&["src"], "0"), (Some(0), String::new()));
 }
 
 #[test]

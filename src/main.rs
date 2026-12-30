@@ -12,6 +12,8 @@ use std::{
     sync::Mutex,
 };
 
+mod unused_usings;
+
 // musl's own allocator serializes threads and makes formatting a project 15 times slower.
 #[cfg(target_env = "musl")]
 #[global_allocator]
@@ -168,6 +170,16 @@ enum Command {
         check: bool,
         #[arg(long)]
         diff: bool,
+        /// Remove unused C# using lines first. Runs dotnet format on the nearest solution or
+        /// project, or on PROJECT.
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            num_args = 0..=1,
+            require_equals = true,
+            conflicts_with_all = ["check", "diff"]
+        )]
+        remove_unused_usings: Option<Option<PathBuf>>,
     },
     /// List unformatted files without changing them.
     Check {
@@ -515,7 +527,16 @@ fn run(mut args: Cli) -> Result<u8> {
             "choose one command or mode"
         );
         match cmd {
-            Command::Format { paths, check, diff } => {
+            Command::Format {
+                paths,
+                check,
+                diff,
+                remove_unused_usings,
+            } => {
+                if let Some(project) = remove_unused_usings {
+                    let files = files(&paths, false)?;
+                    unused_usings::remove(&files, project.as_deref(), args.verbose)?;
+                }
                 args.paths = paths;
                 args.write = !check && !diff;
                 args.check = check;

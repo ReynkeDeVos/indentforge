@@ -317,7 +317,7 @@ Keep snapshots and deliberate syntax errors out of format-on-save and CI with [`
 
 To keep a hand-formatted C# statement or member, put `// indentforge-ignore` above it. For Razor markup, put `@* indentforge-ignore *@` above the element or component. [Inline ignores](REFERENCE.md#inline-ignores) also support ranges, XML elements and existing CSharpier comments.
 
-No config file is required. To start from a [preset](REFERENCE.md#presets), run `indentforge init --help`. Editors and CI share the same `.editorconfig`. `using` lines and modifiers are sorted, and broken lists end with a comma. [Each of these can be turned off](REFERENCE.md#sorting-commas-and-blank-lines).
+No config file is required. To start from a [preset](REFERENCE.md#presets), run `indentforge init --help`. Editors and CI share the same `.editorconfig`. `using` lines and modifiers are sorted, and broken lists end with a comma. [Each of these can be turned off](REFERENCE.md#sorting-commas-and-blank-lines). [Removing unused `using` lines](REFERENCE.md#unused-using-lines) and [sorting JS and TS imports](REFERENCE.md#javascript-and-typescript) like Oxfmt are opt-in.
 
 ## How fast is it?
 

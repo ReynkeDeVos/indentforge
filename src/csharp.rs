@@ -492,8 +492,12 @@ struct Group {
     /// The group those dots move to. If it splits, the calls after it do too.
     prefix: Option<usize>,
     call: Option<usize>,
-    /// The brace after a single lambda argument, which needs no line break if it fits.
+    /// The token inside the last lambda argument that everything before can share a line with.
     hug: Option<usize>,
+    /// The group of that lambda's body if it is an expression. Splits instead of this one.
+    body: Option<usize>,
+    /// It is such a body.
+    lambda: bool,
     /// Its lines start below the first operand, without another level.
     aligned: bool,
     /// First token and group of the condition in `a ? b : c`.
@@ -511,39 +515,56 @@ fn chain(k: &str) -> bool {
     )
 }
 
-/// The opening brace of `x => { ... }` or `x => new T { ... }` as the only argument. Those braces
-/// already lay it out, so the call keeps it on its own line instead of adding another level.
-fn hug<'a>(list: Node<'a>) -> Option<Node<'a>> {
-    let argument = list.named_child(0)?;
-    let named = usize::from(argument.child_by_field_name("name").is_some());
+/// Where the call `F(a, x => ...)` can break so that everything before stays on its line.
+enum Hug<'a> {
+    /// Before or after this brace or paren, which lays out the rest.
+    Open(Node<'a>),
+    /// After this arrow. The body and the closing paren get their own lines.
+    Arrow(Node<'a>),
+}
+
+/// The break inside a lambda that is the last argument and the only function in its list.
+fn hug<'a>(list: Node<'a>, argument: Node<'a>) -> Option<Hug<'a>> {
+    let value = |argument: Node<'a>| argument.named_child(argument.named_child_count() as u32 - 1);
+    let function = |node: Node| {
+        matches!(
+            node.kind(),
+            "lambda_expression" | "anonymous_method_expression"
+        )
+    };
+    let lambda = value(argument)?;
     if list.kind() != "argument_list"
-        || list.named_child_count() != 1
-        || argument.kind() != "argument"
-        || argument.named_child_count() != named + 1
+        || lambda.kind() != "lambda_expression"
+        || argument.next_named_sibling().is_some()
     {
         return None;
     }
-    let lambda = argument.named_child(named as u32)?;
-    if lambda.kind() != "lambda_expression" {
+    let mut before = list.named_children(&mut list.walk()).collect::<Vec<_>>();
+    before.pop();
+    if before
+        .iter()
+        .any(|other| other.kind() != "argument" || value(*other).is_some_and(function))
+    {
         return None;
     }
     let child = |node: Node<'a>, kind| node.children(&mut node.walk()).find(|n| n.kind() == kind);
-    let mut body = lambda.child_by_field_name("body")?;
-    if matches!(
-        body.kind(),
-        "object_creation_expression" | "implicit_object_creation_expression"
-    ) {
-        body = child(body, "initializer_expression")?;
-    }
-    // Empty initializers never split.
-    let splits = match body.kind() {
-        "block" => true,
-        "anonymous_object_creation_expression" | "initializer_expression" => {
-            body.named_child_count() > 0
+    let body = lambda.child_by_field_name("body")?;
+    let filled = |node: &Node| node.named_child_count() > 0;
+    match body.kind() {
+        "block" => child(body, "{").map(Hug::Open),
+        "anonymous_object_creation_expression" if filled(&body) => child(body, "{").map(Hug::Open),
+        "object_creation_expression" | "implicit_object_creation_expression" => {
+            // Empty lists never split.
+            if let Some(braces) = child(body, "initializer_expression").filter(filled) {
+                child(braces, "{").map(Hug::Open)
+            } else {
+                let arguments = child(body, "argument_list").filter(filled)?;
+                child(arguments, "(").map(Hug::Open)
+            }
         }
-        _ => false,
-    };
-    child(body, "{").filter(|_| splits)
+        "raw_string_literal" => None,
+        _ => child(lambda, "=>").map(Hug::Arrow),
+    }
 }
 
 struct Layout<'a> {
@@ -890,17 +911,35 @@ impl<'a> Layout<'a> {
                 });
             } else if let Some(id) = list {
                 if k == "argument"
-                    && let Some(brace) = hug(n)
+                    && let Some(hug) = hug(n, child)
                 {
-                    let brace = self.tokens[index..]
+                    let (Hug::Open(node) | Hug::Arrow(node)) = hug;
+                    let at = self.tokens[index..]
                         .iter()
-                        .position(|t| t.text == "{" && t.end == brace.end_byte());
-                    self.groups[id].hug = brace.map(|i| index + i);
+                        .position(|t| t.end == node.end_byte() && t.text == node.kind())
+                        .map(|i| index + i);
+                    if let Hug::Open(_) = hug {
+                        self.groups[id].hug = at;
+                    } else if let Some(body) = at.map(|i| i + 1)
+                        && self.tokens[body].wrap.is_none()
+                        && !self.tokens[body].comment()
+                    {
+                        self.tokens[body].wrap = Some(self.groups.len());
+                        self.groups[id].hug = at;
+                        self.groups[id].body = Some(self.groups.len());
+                        self.groups.push(Group {
+                            lambda: true,
+                            ..Group::default()
+                        });
+                    }
                 }
                 let t = &mut self.tokens[index];
                 if matches!(k, ")" | "]" | "}") {
                     if after_comment || !matches!(previous, "(" | "[" | "{") {
                         self.groups[id].end = index;
+                        if let Some(body) = self.groups[id].body {
+                            self.groups[body].end = index;
+                        }
                         t.wrap = Some(id);
                     }
                     list = None;
@@ -1133,20 +1172,7 @@ impl<'a> Layout<'a> {
                 } else {
                     column
                 };
-                let split = g.split.get_or_insert_with(|| {
-                    if g.end <= i {
-                        return false;
-                    }
-                    if let Some(brace) = g.hug
-                        && lines[i] == lines[brace]
-                    {
-                        let t = &self.tokens[brace];
-                        let own_line = t.gap >= Gap::Line || t.wrap.is_some();
-                        let end = brace + usize::from(!own_line);
-                        if column + (widths[end] - widths[i]) <= opts.width {
-                            return false;
-                        }
-                    }
+                if g.split.is_none() {
                     // The line break before a brace says nothing about its contents.
                     let inside = i + usize::from(g.brace == Some(i));
                     let mut end = g.end + usize::from(g.list);
@@ -1165,18 +1191,37 @@ impl<'a> Layout<'a> {
                         end += 1
                     }
                     let comma = usize::from(if g.list { after } else { comma });
-                    if forced
-                        || column + (widths[end] - widths[i]) + comma > opts.width
-                        || g.list && lines[inside] != lines[end]
-                    {
+                    let split = g.end > i
+                        && (forced
+                            || column + (widths[end] - widths[i]) + comma > opts.width
+                            || g.list && lines[inside] != lines[end]);
+                    let hug = split
+                        && !(forced && g.body.is_some())
+                        && g.hug.is_some_and(|at| {
+                            let t = &self.tokens[at];
+                            let own_line = t.gap >= Gap::Line || t.wrap.is_some();
+                            let end = at + usize::from(!own_line);
+                            lines[i] == lines[at]
+                                && column + (widths[end] - widths[i]) <= opts.width
+                        });
+                    g.split = Some(split && !hug);
+                    if split && !hug {
                         ends[g.end] += steps;
                         extra += steps;
-                        true
-                    } else {
-                        false
                     }
-                });
-                if *split {
+                    if let Some(body) = g.body {
+                        self.groups[body].split = Some(hug);
+                    }
+                } else if g.lambda && g.split == Some(true) {
+                    ends[g.end] += 1;
+                    extra += 1;
+                }
+                let g = &self.groups[id];
+                let below = |body: usize| self.groups[body].split == Some(true);
+                if i == g.end && g.body.is_some_and(below) {
+                    gap = gap.max(Gap::Line)
+                }
+                if g.split == Some(true) {
                     opening_brace = g.brace == Some(i);
                     gap = gap.max(Gap::Line)
                 }
@@ -1740,7 +1785,37 @@ mod tests {
             ),
             (
                 "app.Map(\"/\",x=>{Run(x);});",
-                "app.Map(\n    \"/\",\n    x =>\n    {\n        Run(x);\n    }\n);",
+                "app.Map(\"/\", x =>\n{\n    Run(x);\n});",
+            ),
+            // An expression gets its own line, and so does the closing parenthesis.
+            (
+                "items.Where(item=>item.IsActive&&item.IsVisible);",
+                "items.Where(item =>\n    item.IsActive && item.IsVisible\n);",
+            ),
+            (
+                "Throws(name,()=>service.Run(one,two,three));",
+                "Throws(name, () =>\n    service.Run(one, two, three)\n);",
+            ),
+            (
+                "items.Select(x=>x.Kind switch{A=>1,_=>2});",
+                "items.Select(x =>\n    x.Kind switch\n    {\n        A => 1,\n        _ => 2,\n    }\n);",
+            ),
+            (
+                "items.Select(x=>new Item(x.Id,x.LongName));",
+                "items.Select(x => new Item(\n    x.Id,\n    x.LongName\n));",
+            ),
+            // Several functions, a comment or a long start put every argument on its own line.
+            (
+                "Join(items,x=>x.Id,y=>y.Id,(x,y)=>x.Name);",
+                "Join(\n    items,\n    x => x.Id,\n    y => y.Id,\n    (x, y) => x.Name\n);",
+            ),
+            (
+                "Run(first, // why\nx=>x.LongName.Length);",
+                "Run(\n    first, // why\n    x => x.LongName.Length\n);",
+            ),
+            (
+                "Run(firstArgument,secondArgument,item=>item.Id);",
+                "Run(\n    firstArgument,\n    secondArgument,\n    item => item.Id\n);",
             ),
         ] {
             assert_eq!(stable(src, &o), expected);

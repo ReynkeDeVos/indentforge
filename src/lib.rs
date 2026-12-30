@@ -2,6 +2,7 @@ mod code_markup;
 mod config;
 mod csharp;
 mod embedded;
+mod imports;
 mod inline_ignore;
 mod razor;
 mod template;
@@ -97,6 +98,8 @@ pub struct Options {
     pub single_quotes: bool,
     pub wrap_attributes: bool,
     pub sort_named_imports_exports: bool,
+    /// Sort JavaScript and TypeScript imports like Oxfmt.
+    pub sort_imports: bool,
     pub sort_usings: bool,
     pub system_usings_first: bool,
     pub separate_usings: bool,
@@ -172,6 +175,7 @@ impl Default for Options {
             single_quotes: false,
             wrap_attributes: true,
             sort_named_imports_exports: false,
+            sort_imports: false,
             sort_usings: true,
             system_usings_first: true,
             separate_usings: false,
