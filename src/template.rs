@@ -86,6 +86,7 @@ pub fn format(src: &str, opts: &Options, is_razor: bool) -> Result<String> {
         !escaped && (stack.is_empty() || is_razor && stack.len() == 1),
         "unclosed template conditional"
     );
+    let plain = opts.whitespace_only();
     let mut edits = vec![None; lines.len()];
     for variant in 0..(1 << symbols.len()) {
         let mut input = String::new();
@@ -100,7 +101,8 @@ pub fn format(src: &str, opts: &Options, is_razor: bool) -> Result<String> {
             }
         }
         let formatted = if is_razor {
-            razor::format(&input, opts)
+            // Lines have to keep their text and their order here.
+            razor::format(&input, plain.as_ref().unwrap_or(opts))
         } else {
             web::document(&input, opts, "jsonc")
         }

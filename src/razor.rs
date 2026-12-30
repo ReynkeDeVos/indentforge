@@ -1,6 +1,6 @@
 use crate::embedded::{self, Language};
 use crate::inline_ignore::{Directive, InlineIgnore, directive};
-use crate::{Options, code_markup, csharp};
+use crate::{Options, code_markup, csharp, usings};
 use std::{cell::Cell, ops::Range};
 use tree_sitter::{Node, Parser};
 
@@ -77,7 +77,14 @@ fn recover(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String
     };
     let output = render(src, opts, keep, mask)?;
     if !crate::same_text(src, &output) {
-        return Err("formatting would change the text".into());
+        // Commas and modifiers can differ. The C# is checked on its own.
+        let plain = opts.whitespace_only();
+        let plain = plain
+            .map(|plain| render(src, &plain, keep, mask))
+            .transpose()?;
+        if !plain.is_some_and(|plain| crate::same_text(src, &plain)) {
+            return Err("formatting would change the text".into());
+        }
     }
     if place.keep || !has_embedded(src) {
         return Ok(output);
@@ -817,6 +824,92 @@ fn render(src: &str, opts: &Options, place: Place, mask: Mask) -> Result<String,
     Ok(output)
 }
 
+/// Sorts the `@using` lines of a formatted page that follow each other, and drops the blank lines
+/// between them.
+pub fn sort_usings(src: String, opts: &Options) -> String {
+    let using = |line: &str| line.starts_with("@using ");
+    if !opts.sort_usings || !src.contains("@using ") {
+        return src;
+    }
+    // Most pages are sorted, which the lines alone can show.
+    let lines: Vec<_> = src.lines().collect();
+    let sorted = lines
+        .chunk_by(|a, b| (using(a) || a.is_empty()) && (using(b) || b.is_empty()))
+        .all(|run| {
+            let first = run.iter().position(|line| using(line)).unwrap_or(0);
+            let last = run.iter().rposition(|line| using(line)).unwrap_or(0);
+            let run = &run[first..=last];
+            run.len() < 2
+                || !run.contains(&"")
+                    && !opts.separate_usings
+                    && usings::order(run, opts)
+                        .is_some_and(|order| order.is_sorted_by_key(|(i, _)| *i))
+        });
+    if sorted {
+        return src;
+    }
+    sorted_usings(&src, opts).unwrap_or(src)
+}
+
+fn sorted_usings(src: &str, opts: &Options) -> Option<String> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_razor_modern::LANGUAGE.into())
+        .ok()?;
+    let tree = parser.parse(src, None)?;
+    let nodes = children(tree.root_node());
+    let marker = |n: Node| {
+        let text = src[n.byte_range()].strip_prefix("@*")?.strip_suffix("*@")?;
+        match text.trim() {
+            "@formatter:off" => Some(Directive::Start),
+            "@formatter:on" => Some(Directive::End),
+            text => directive(text),
+        }
+    };
+    let mut ignore = InlineIgnore::default();
+    let mut runs: Vec<Vec<Range<usize>>> = vec![vec![]];
+    let mut siblings = nodes.iter().copied();
+    while let Some(n) = siblings.next() {
+        let ignored = ignore.end(n, &mut siblings, marker, || true).ok()?;
+        let start = n.start_byte();
+        let end = src[start..].find('\n').map_or(src.len(), |i| start + i);
+        // The grammar does not know the semicolon.
+        if src[n.byte_range()].trim() == ";" {
+            continue;
+        }
+        if ignored.is_some()
+            || n.kind() != "razor_using_directive"
+            || start > 0 && !src[..start].ends_with('\n')
+            || !src[start..end].starts_with("@using ")
+        {
+            runs.push(vec![]);
+            continue;
+        }
+        let run = runs.last_mut()?;
+        let gap = run.last().map_or("", |last| &src[last.end..start]);
+        if !gap.trim().is_empty() {
+            return None;
+        }
+        run.push(start..end);
+    }
+    let mut out = src.to_owned();
+    for run in runs.iter().rev().filter(|run| run.len() > 1) {
+        let lines: Vec<_> = run.iter().map(|line| src[line.clone()].trim()).collect();
+        let Some(order) = usings::order(&lines, opts) else {
+            continue;
+        };
+        let mut sorted = String::new();
+        for (i, group) in order {
+            if !sorted.is_empty() {
+                sorted.push_str(if group { "\n\n" } else { "\n" });
+            }
+            sorted.push_str(lines[i]);
+        }
+        out.replace_range(run[0].start..run[run.len() - 1].end, &sorted);
+    }
+    Some(out)
+}
+
 fn check_errors(root: Node, src: &str) -> Result<(), String> {
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
@@ -1127,11 +1220,42 @@ impl<'a> Formatter<'a> {
                 Ok(if args.is_empty() {
                     raw.to_owned()
                 } else {
-                    format!("{prefix} {}", args.trim_start())
+                    let args = args.trim();
+                    let code = self.directive(kind, args);
+                    format!("{prefix} {}", code.as_deref().unwrap_or(args))
                 })
             }
             _ => Ok(raw.into()),
         }
+    }
+
+    /// The C# of a directive such as `@inject`, formatted as part of a member that it fits into.
+    fn directive(&self, kind: &str, args: &str) -> Option<String> {
+        let name = args.split_whitespace().next()?;
+        let (before, after) = match kind {
+            "razor_inject_directive" => (String::new(), ";"),
+            "razor_attribute_directive" => (String::new(), "\nint x;"),
+            "razor_model_directive" | "razor_inherits_directive" | "razor_implements_directive" => {
+                (String::new(), " x;")
+            }
+            "razor_typeparam_directive" if args.contains(" where ") => {
+                (format!("class X<{name}>"), ";")
+            }
+            _ => return None,
+        };
+        let args = if before.is_empty() {
+            args
+        } else {
+            args.strip_prefix(name)?
+        };
+        let opts = Options {
+            width: 1_000_000,
+            ..self.opts.whitespace_only().unwrap_or(self.opts.clone())
+        };
+        let code = csharp::block(&format!("{before}{args}{after}"), &opts, 0, true).ok()?;
+        let code = code.strip_prefix(&before)?.strip_suffix(after)?;
+        let name = if before.is_empty() { "" } else { name };
+        (!code.contains('\n') && crate::same_text(args, code)).then(|| format!("{name}{code}"))
     }
 
     fn parens(&self, inner: &str) -> String {

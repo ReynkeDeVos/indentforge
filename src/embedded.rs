@@ -72,6 +72,8 @@ fn format_block(src: &str, language: Language, opts: &Options, depth: usize) -> 
             .width
             .saturating_sub(depth * opts.indent_width())
             .max(20),
+        // The names that stand for Razor say nothing about the order.
+        sort_imports: opts.sort_imports && pieces.is_empty(),
         ..opts.clone()
     };
     // Remove the host indentation, but never from the inside of a multiline literal.

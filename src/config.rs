@@ -16,6 +16,8 @@ pub struct Settings {
     pub final_newline: bool,
     /// Set with `generated_code = true`. The file stays as it is.
     pub generated_code: bool,
+    /// `format` runs `dotnet format` on C# files first.
+    pub remove_unused_usings: bool,
 }
 
 impl Settings {
@@ -148,9 +150,18 @@ impl Settings {
             single_quotes: get("quote_type") == Some("single"),
             wrap_attributes: flag("indentforge_wrap_attributes", true),
             sort_named_imports_exports: flag("indentforge_sort_named_imports_exports", false),
-            sort_usings: flag("indentforge_sort_usings", false),
+            sort_imports: flag("indentforge_sort_imports", false),
+            sort_usings: flag("indentforge_sort_usings", true),
             system_usings_first: flag("dotnet_sort_system_directives_first", true),
             separate_usings: flag("dotnet_separate_import_directive_groups", false),
+            trailing_commas: flag("indentforge_trailing_commas", true),
+            separate_members: flag("indentforge_separate_members", true),
+            modifier_order: if flag("indentforge_sort_modifiers", true) {
+                let order = get("csharp_preferred_modifier_order").unwrap_or(crate::MODIFIERS);
+                order.replace(char::is_whitespace, "")
+            } else {
+                String::new()
+            },
         };
         let eol = match get("end_of_line") {
             Some("crlf") => "\r\n",
@@ -170,6 +181,7 @@ impl Settings {
             bom,
             final_newline: flag("insert_final_newline", true),
             generated_code: flag("generated_code", false),
+            remove_unused_usings: flag("indentforge_remove_unused_usings", false),
         })
     }
 }

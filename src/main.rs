@@ -12,6 +12,8 @@ use std::{
     sync::Mutex,
 };
 
+mod unused_usings;
+
 // musl's own allocator serializes threads and makes formatting a project 15 times slower.
 #[cfg(target_env = "musl")]
 #[global_allocator]
@@ -168,6 +170,16 @@ enum Command {
         check: bool,
         #[arg(long)]
         diff: bool,
+        /// Remove unused C# using lines first. Runs dotnet format on the nearest solution or
+        /// project, or on PROJECT.
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            num_args = 0..=1,
+            require_equals = true,
+            conflicts_with_all = ["check", "diff"]
+        )]
+        remove_unused_usings: Option<Option<PathBuf>>,
     },
     /// List unformatted files without changing them.
     Check {
@@ -505,6 +517,7 @@ fn process(
 
 fn run(mut args: Cli) -> Result<u8> {
     let start = std::time::Instant::now();
+    let mut removal = None;
     if let Some(cmd) = args.command.take() {
         ensure!(
             args.paths.is_empty()
@@ -515,7 +528,14 @@ fn run(mut args: Cli) -> Result<u8> {
             "choose one command or mode"
         );
         match cmd {
-            Command::Format { paths, check, diff } => {
+            Command::Format {
+                paths,
+                check,
+                diff,
+                remove_unused_usings,
+            } => {
+                // Not for --write, which editors run on every save.
+                removal = (!check && !diff).then_some(remove_unused_usings);
                 args.paths = paths;
                 args.write = !check && !diff;
                 args.check = check;
@@ -615,6 +635,9 @@ fn run(mut args: Cli) -> Result<u8> {
         return Ok(0);
     }
     let configs = indentforge::ConfigCache::default();
+    if let Some(request) = removal {
+        unused_usings::remove(&paths, request, &configs, args.verbose)?;
+    }
     let format_one = |path: &PathBuf| {
         process(
             path,

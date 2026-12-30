@@ -1,6 +1,7 @@
-use crate::Options;
+use crate::{Options, imports};
 use dprint_plugin_json as json;
 use dprint_plugin_typescript as ts;
+use oxc_span::SourceType;
 use raffia::token::{Comment, CommentKind};
 use raffia::{Span, Spanned, ast};
 use std::path::Path;
@@ -464,6 +465,7 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
             TS_MEMORY.with(|memory| {
                 // A wrapped child can force a parent expression to break on the next pass.
                 let mut current = std::borrow::Cow::Borrowed(src);
+                let mut sorted = !opts.sort_imports || attribute;
                 for _ in 0..5 {
                     let next = ts::format_text(ts::FormatTextOptions {
                         path,
@@ -474,10 +476,20 @@ fn print(src: &str, opts: &Options, ext: &str, attribute: bool) -> Result<String
                         memory,
                     })
                     .map_err(|e| e.to_string())?;
-                    let Some(next) = next else {
-                        return Ok(current.into_owned());
-                    };
-                    current = std::borrow::Cow::Owned(next);
+                    if let Some(next) = next {
+                        current = std::borrow::Cow::Owned(next);
+                        continue;
+                    }
+                    if !sorted
+                        && let Some(next) = SourceType::from_extension(ext)
+                            .ok()
+                            .and_then(|kind| imports::sort(&current, kind))
+                    {
+                        sorted = true;
+                        current = std::borrow::Cow::Owned(next);
+                        continue;
+                    }
+                    return Ok(current.into_owned());
                 }
                 Err("JavaScript/TypeScript formatting did not stabilize".into())
             })

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Razor.Language;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis;
 
 var engine = RazorProjectEngine.Create(
@@ -27,10 +28,62 @@ string[] Errors(string path, string content)
         .Order()
         .ToArray();
 }
-static IEnumerable<(int Kind, string Text, bool Missing)> Shape(SyntaxTree tree) => tree
+// Everything that has to stay the same. The order of modifiers and of the using lines in a file or
+// namespace may change, and a comma after the last item of a list may come or go.
+static IEnumerable<string> Shape(SyntaxTree tree)
+{
+    var root = tree.GetRoot();
+    foreach (var item in root.DescendantNodesAndTokens(n => n is not UsingDirectiveSyntax))
+    {
+        if (item.AsNode() is UsingDirectiveSyntax line)
+        {
+            var lines = line.Parent!.ChildNodes().OfType<UsingDirectiveSyntax>();
+            if (line == lines.First())
+                foreach (var text in lines.Select(Text).Order())
+                    yield return text;
+            continue;
+        }
+        if (item.IsNode)
+        {
+            yield return $"{item.RawKind}";
+            continue;
+        }
+        var token = item.AsToken();
+        var modifiers = token.Parent switch
+        {
+            MemberDeclarationSyntax n => n.Modifiers,
+            AccessorDeclarationSyntax n => n.Modifiers,
+            LocalFunctionStatementSyntax n => n.Modifiers,
+            AnonymousFunctionExpressionSyntax n => n.Modifiers,
+            _ => default,
+        };
+        if (modifiers.Contains(token))
+        {
+            if (token == modifiers[0])
+                foreach (var text in modifiers.Select(m => m.Text).Order())
+                    yield return text;
+            continue;
+        }
+        var last = token.IsKind(SyntaxKind.CommaToken)
+            && token.GetNextToken().Kind() is SyntaxKind.CloseBraceToken or SyntaxKind.CloseBracketToken
+            && token.GetNextToken().Parent == token.Parent
+            && !token.GetPreviousToken().IsKind(SyntaxKind.OpenBraceToken);
+        if (last && token.Parent is InitializerExpressionSyntax
+                or AnonymousObjectCreationExpressionSyntax
+                or CollectionExpressionSyntax
+                or SwitchExpressionSyntax
+                or EnumDeclarationSyntax)
+            continue;
+        yield return $"{token.RawKind} {token.Text} {token.IsMissing}";
+    }
+    static string Text(SyntaxNode n) => string.Join(' ', n.DescendantTokens().Select(t => t.Text));
+}
+static IEnumerable<string> Comments(SyntaxTree tree) => tree
     .GetRoot()
-    .DescendantNodesAndTokens()
-    .Select(n => (n.RawKind, n.IsToken ? n.AsToken().Text : "", n.IsMissing));
+    .DescendantTrivia()
+    .Where(t => t.Kind() is SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia)
+    .Select(t => t.ToString().Trim().ReplaceLineEndings("\n"))
+    .Order();
 var options = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
 foreach (var repo in args)
 {
@@ -49,7 +102,7 @@ foreach (var repo in args)
             cs++;
             var x = CSharpSyntaxTree.ParseText(a, options);
             var y = CSharpSyntaxTree.ParseText(b, options);
-            if (!Shape(x).SequenceEqual(Shape(y)))
+            if (!Shape(x).SequenceEqual(Shape(y)) || !Comments(x).SequenceEqual(Comments(y)))
             {
                 different++;
                 Console.WriteLine("C# " + src);
